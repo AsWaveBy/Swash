@@ -1,0 +1,15 @@
+.env
+__pycache__/
+*.pyc
+.enwrite.pid
+server.log
+server-error.log
+.wrangler/
+.edgeone/
+.dev.vars
+*-check.png
+.venv-build/
+build/
+dist/
+desktop-assets/*.ico
+desktop-assets/*.png
