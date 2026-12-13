@@ -13,7 +13,7 @@ root = Path(__file__).resolve().parents[1]
 port = 9224
 chrome = subprocess.Popen([
     r"C:\Program Files\Google\Chrome\Application\chrome.exe", "--headless=new", "--disable-gpu", "--hide-scrollbars",
-    "--remote-allow-origins=*", f"--remote-debugging-port={port}", f"--user-data-dir={tempfile.mkdtemp(prefix='en-intellisense-ui-')}",
+    "--remote-allow-origins=*", f"--remote-debugging-port={port}", f"--user-data-dir={tempfile.mkdtemp(prefix='swash-ui-')}",
     "--window-size=1440,1000", "http://127.0.0.1:8000",
 ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
@@ -48,7 +48,7 @@ try:
     if not target:
         raise RuntimeError("Application tab did not open")
     socket = websocket.create_connection(target["webSocketDebuggerUrl"], timeout=20)
-    evaluate(socket, 1, "localStorage.removeItem('enwrite-draft'); localStorage.removeItem('enwrite-finished');")
+    evaluate(socket, 1, "localStorage.removeItem('swash-draft'); localStorage.removeItem('swash-finished');")
     time.sleep(1)
     if not evaluate(socket, 101, "!document.querySelector('#settingsModal').classList.contains('hidden') && document.querySelector('#modelBaseUrl').required && document.querySelector('#modelName').required && document.querySelector('#autocompleteModel').required && document.querySelector('#modelApiKey').type === 'password'"):
         raise RuntimeError("First-run model settings did not open with the required fields")
@@ -73,7 +73,7 @@ try:
     evaluate(socket, 8, "window.open = url => { window.__openedEmailUrl = url; }; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: text => { window.__copiedEmail = text; return Promise.resolve(); } } }); document.querySelector('[data-email-provider=\"qq\"]').click();")
     if not evaluate(socket, 9, "window.__openedEmailUrl.startsWith('https://mail.qq.com/cgi-bin/readtemplate') && window.__openedEmailUrl.includes('to=emma%40example.com') && window.__openedEmailUrl.includes('subject=Greetings%20from%20Shanghai') && window.__copiedEmail.includes('To: emma@example.com') && window.__copiedEmail.includes('Subject: Greetings from Shanghai') && window.__copiedEmail.includes('It was so lovely') && document.querySelector('#emailModal').classList.contains('hidden')"):
         raise RuntimeError("QQ Mail did not receive the current fields and clipboard fallback")
-    evaluate(socket, 10, "localStorage.removeItem('enwrite-finished'); document.querySelector('#finishButton').click(); document.querySelector('[data-email-provider=\"custom\"]').click();")
+    evaluate(socket, 10, "localStorage.removeItem('swash-finished'); document.querySelector('#finishButton').click(); document.querySelector('[data-email-provider=\"custom\"]').click();")
     if not evaluate(socket, 11, "!document.querySelector('#customProviderPanel').classList.contains('hidden') && document.querySelector('#customProviderUrl').placeholder.includes('{to}')"):
         raise RuntimeError("Custom webmail setup did not open")
     email_screenshot = command(socket, 100, "Page.captureScreenshot", {"format": "png"})
@@ -81,7 +81,7 @@ try:
     evaluate(socket, 12, "document.querySelector('#customProviderUrl').value = 'https://mail.example/compose?to={to}&subject={subject}&body={body}'; document.querySelector('#openCustomProvider').click();")
     if not evaluate(socket, 13, "window.__openedEmailUrl.startsWith('https://mail.example/compose?') && window.__openedEmailUrl.includes('to=emma%40example.com') && document.querySelector('#emailModal').classList.contains('hidden')"):
         raise RuntimeError("Custom webmail did not receive the current email fields")
-    evaluate(socket, 14, "localStorage.removeItem('enwrite-finished'); document.querySelector('#format').value = 'essay'; document.querySelector('#format').dispatchEvent(new Event('change')); document.querySelector('#finishButton').click();")
+    evaluate(socket, 14, "localStorage.removeItem('swash-finished'); document.querySelector('#format').value = 'essay'; document.querySelector('#format').dispatchEvent(new Event('change')); document.querySelector('#finishButton').click();")
     if not evaluate(socket, 15, "!document.querySelector('#finishedView').classList.contains('hidden') && document.querySelector('#finishedCount').textContent === '1' && document.querySelectorAll('.finished-item').length === 1"):
         raise RuntimeError("Finishing a document did not open the archive")
     evaluate(socket, 16, "document.querySelector('#draftsNav').click();")

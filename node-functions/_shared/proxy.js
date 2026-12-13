@@ -1,4 +1,4 @@
-const DEFAULT_API_UPSTREAM = 'https://en-intellisense.etolucy.workers.dev';
+const DEFAULT_API_UPSTREAM = 'https://swash.example.workers.dev';
 const REQUEST_HEADERS = ['accept', 'accept-language', 'content-type'];
 const RESPONSE_HEADERS = ['cache-control', 'content-type', 'retry-after'];
 
@@ -26,7 +26,7 @@ export async function proxyApiRequest(context, fetchImpl = fetch) {
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
   }
-  headers.set('x-en-intellisense-gateway', 'edgeone');
+  headers.set('x-swash-gateway', 'edgeone');
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 60000);
@@ -46,7 +46,7 @@ export async function proxyApiRequest(context, fetchImpl = fetch) {
       if (value) responseHeaders.set(name, value);
     }
     responseHeaders.set('cache-control', 'no-store');
-    responseHeaders.set('x-en-intellisense-origin', 'edgeone');
+    responseHeaders.set('x-swash-origin', 'edgeone');
     let responseBody = upstream.body;
     if (upstream.ok && requestBody && ['/api/complete', '/api/complete-stream'].includes(incomingUrl.pathname)) {
       let completionRequest;
@@ -77,7 +77,7 @@ export async function proxyApiRequest(context, fetchImpl = fetch) {
       headers: {
         'content-type': 'application/json; charset=utf-8',
         'cache-control': 'no-store',
-        'x-en-intellisense-origin': 'edgeone'
+        'x-swash-origin': 'edgeone'
       }
     });
   } finally {

@@ -10,7 +10,7 @@ import server
 
 class CompletionTests(unittest.TestCase):
     def make_handler(self):
-        return object.__new__(server.EnWriteHandler)
+        return object.__new__(server.SwashHandler)
 
     def test_completion_punctuation_is_ascii_safe(self):
         self.assertEqual(server.normalize_completion_text("I’d say “hello”—soon…"), 'I\'d say "hello"-soon...')
@@ -144,7 +144,7 @@ class ModelConfigTests(unittest.TestCase):
         response = Mock()
         response.raise_for_status.return_value = None
         post.return_value = response
-        result = object.__new__(server.EnWriteHandler).test_model_config({
+        result = object.__new__(server.SwashHandler).test_model_config({
             "base_url": "https://provider.example/v1",
             "api_key": "test-key",
             "model": "chat-model",

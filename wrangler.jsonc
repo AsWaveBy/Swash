@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "en-intellisense",
+  "name": "swash",
   "main": "worker.js",
   "compatibility_date": "2026-07-22",
   "assets": {

@@ -1,7 +1,7 @@
 (function (root, factory) {
   const api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
-  else root.EnWriteCompletion = api;
+  else root.SwashCompletion = api;
 })(typeof globalThis !== 'undefined' ? globalThis : window, function () {
   const commonWords = [
     'help', 'hear', 'hello', 'hope', 'have', 'happy', 'happen', 'know', 'like', 'love', 'look', 'learn', 'let',

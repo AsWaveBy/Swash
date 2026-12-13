@@ -9,8 +9,8 @@ const suggestionBar = $('#suggestionBar');
 const wordCount = $('#wordCount');
 const saveStatus = $('#saveStatus');
 const toast = $('#toast');
-const FINISHED_KEY = 'enwrite-finished';
-const CUSTOM_PROVIDER_KEY = 'enwrite-custom-provider';
+const FINISHED_KEY = 'swash-finished';
+const CUSTOM_PROVIDER_KEY = 'swash-custom-provider';
 
 const content = {
   letter: {
@@ -55,7 +55,7 @@ function words() {
 }
 
 function localWordSuggestion(value) {
-  return EnWriteCompletion.getWordSuggestion(value, currentLevel);
+  return SwashCompletion.getWordSuggestion(value, currentLevel);
 }
 
 function showSuggestion(suggestion, kind) {
@@ -94,7 +94,7 @@ function scheduleCompletion() {
   }
 
   const mode = remoteMode(value);
-  const quickSuggestion = mode !== 'word' ? EnWriteCompletion.getContextSuggestion(value) : '';
+  const quickSuggestion = mode !== 'word' ? SwashCompletion.getContextSuggestion(value) : '';
   if (quickSuggestion) showSuggestion(quickSuggestion, mode);
   else clearSuggestion();
   if (!mode || !modelConfigured) return;
@@ -172,7 +172,7 @@ async function checkModel() {
     $('#connectionState').className = `connection-state ${modelConfigured ? 'online' : 'offline'}`;
     $('#connectionState').innerHTML = `<i></i> ${modelConfigured ? `${data.autocomplete_model || data.model} autocomplete` : 'Add API key for AI'}`;
     if (modelConfigured) { scheduleCompletion(); scheduleReview(); }
-    else if (desktopApp && !sessionStorage.getItem('enwrite-settings-dismissed')) openModelSettings();
+    else if (desktopApp && !sessionStorage.getItem('swash-settings-dismissed')) openModelSettings();
   } catch {
     modelConfigured = false;
     $('#connectionState').className = 'connection-state offline';
@@ -220,7 +220,7 @@ async function openModelSettings() {
 
 function closeModelSettings() {
   $('#settingsModal').classList.add('hidden');
-  sessionStorage.setItem('enwrite-settings-dismissed', '1');
+  sessionStorage.setItem('swash-settings-dismissed', '1');
   if ($('#emailModal').classList.contains('hidden')) document.body.classList.remove('modal-open');
 }
 
@@ -300,7 +300,7 @@ async function reviewDraft(manual = true) {
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || 'Review failed');
     currentIntent = data.intent || '';
-    reviewIssues = EnWriteCompletion.findIssueRanges(editor.value, data.issues || []);
+    reviewIssues = SwashCompletion.findIssueRanges(editor.value, data.issues || []);
     renderMirror(); renderReview();
     $('#reviewStatus').textContent = reviewIssues.length ? `${reviewIssues.length} possible improvement${reviewIssues.length === 1 ? '' : 's'} found.` : 'No clear problems found.';
     if (manual && !reviewIssues.length) notify('No clear writing problems found');
@@ -322,7 +322,7 @@ function renderReview() {
     return;
   }
   reviewIssues.forEach((issue, index) => {
-    const item = document.createElement('div'); item.className = 'review-issue';
+    const item = document.createElement('div'); item.className = `review-issue ${issue.severity === 'warning' ? 'warning' : 'suggestion'}`;
     const locate = document.createElement('button'); locate.type = 'button'; locate.className = 'issue-locate';
     const heading = document.createElement('strong'); heading.textContent = issue.category || 'wording';
     const quote = document.createElement('del'); quote.textContent = issue.quote;
@@ -350,7 +350,7 @@ function saveDraft() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     const draft = { format: $('#format').value, title: $('#title').value, text: editor.value, recipient: $('#recipient').value, subject: $('#subject').value };
-    localStorage.setItem('enwrite-draft', JSON.stringify(draft));
+    localStorage.setItem('swash-draft', JSON.stringify(draft));
     saveStatus.textContent = 'Saved in this browser';
   }, 450);
 }
@@ -510,7 +510,7 @@ function openEmailProvider(provider) {
       $('#customProviderUrl').reportValidity();
       $('#customProviderUrl').focus(); return;
     }
-    const previewUrl = EnWriteCompletion.buildEmailComposeUrl(provider, draft, customTemplate);
+    const previewUrl = SwashCompletion.buildEmailComposeUrl(provider, draft, customTemplate);
     try {
       const parsed = new URL(previewUrl);
       if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('Unsupported protocol');
@@ -523,11 +523,11 @@ function openEmailProvider(provider) {
     localStorage.setItem(CUSTOM_PROVIDER_KEY, customTemplate);
   }
   archiveCurrentDocument();
-  const url = EnWriteCompletion.buildEmailComposeUrl(provider, draft, customTemplate);
+  const url = SwashCompletion.buildEmailComposeUrl(provider, draft, customTemplate);
   let fallbackCopy = null;
   if (['qq', 'netease'].includes(provider)) {
     try {
-      fallbackCopy = navigator.clipboard?.writeText(EnWriteCompletion.buildCompleteEmailText(draft)) || null;
+      fallbackCopy = navigator.clipboard?.writeText(SwashCompletion.buildCompleteEmailText(draft)) || null;
     } catch {
       fallbackCopy = null;
     }
@@ -565,7 +565,7 @@ async function runDocumentAction(action) {
     return;
   }
   if (action === 'download') {
-    const safeName = ($('#title').value || 'en-intellisense-draft').replace(/[\\/:*?"<>|]+/g, '-').trim();
+    const safeName = ($('#title').value || 'swash-draft').replace(/[\\/:*?"<>|]+/g, '-').trim();
     const blob = new Blob([editor.value], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a'); link.href = url; link.download = `${safeName}.txt`; link.click();
@@ -600,7 +600,7 @@ function renderPhrases() {
 }
 
 function currentTextRange() {
-  return EnWriteCompletion.getSentenceRange(editor.value, editor.selectionStart, editor.selectionEnd);
+  return SwashCompletion.getSentenceRange(editor.value, editor.selectionStart, editor.selectionEnd);
 }
 
 function openAssist(title) {
@@ -844,7 +844,7 @@ document.querySelectorAll('[data-email-provider]').forEach(button => button.addE
 $('#openCustomProvider').addEventListener('click', () => openEmailProvider('custom'));
 $('#copyEmailDraft').addEventListener('click', async () => {
   const draft = emailDraft();
-  const completeEmail = EnWriteCompletion.buildCompleteEmailText(draft);
+  const completeEmail = SwashCompletion.buildCompleteEmailText(draft);
   try { await navigator.clipboard.writeText(completeEmail); notify('Complete email copied'); }
   catch { notify('Clipboard access was blocked'); }
 });
@@ -869,7 +869,7 @@ document.querySelectorAll('[data-coach-tab]').forEach(button => button.addEventL
 $('#chatForm').addEventListener('submit', event => { event.preventDefault(); sendChat($('#chatInput').value); });
 document.querySelectorAll('[data-chat-prompt]').forEach(button => button.addEventListener('click', () => sendChat(button.dataset.chatPrompt)));
 
-const saved = localStorage.getItem('enwrite-draft');
+const saved = localStorage.getItem('swash-draft');
 if (saved) {
   try {
     const draft = JSON.parse(saved);

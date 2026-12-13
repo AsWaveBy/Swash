@@ -3,7 +3,7 @@ import { DEFAULT_API_UPSTREAM, proxyApiRequest } from './node-functions/_shared/
 
 let capturedUrl;
 let capturedOptions;
-const request = new Request('https://en-intellisense.example/api/complete?mode=word', {
+const request = new Request('https://swash.example/api/complete?mode=word', {
   method: 'POST',
   headers: {
     accept: 'application/json',
@@ -25,17 +25,17 @@ assert.equal(capturedUrl, `${DEFAULT_API_UPSTREAM}/api/complete?mode=word`);
 assert.equal(capturedOptions.method, 'POST');
 assert.equal(capturedOptions.headers.get('content-type'), 'application/json');
 assert.equal(capturedOptions.headers.get('authorization'), null);
-assert.equal(capturedOptions.headers.get('x-en-intellisense-gateway'), 'edgeone');
+assert.equal(capturedOptions.headers.get('x-swash-gateway'), 'edgeone');
 assert.deepEqual(JSON.parse(Buffer.from(capturedOptions.body).toString()), { text: 'This is imp', mode: 'word' });
 assert.equal(response.status, 200);
 assert.equal(response.headers.get('content-type'), 'application/json');
 assert.equal(response.headers.get('cache-control'), 'no-store');
 assert.equal(response.headers.get('content-encoding'), null);
-assert.equal(response.headers.get('x-en-intellisense-origin'), 'edgeone');
+assert.equal(response.headers.get('x-swash-origin'), 'edgeone');
 assert.deepEqual(await response.json(), { suggestion: 'ortant', kind: 'word' });
 
 const streamResponse = await proxyApiRequest({
-  request: new Request('https://en-intellisense.example/api/complete-stream', {
+  request: new Request('https://swash.example/api/complete-stream', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ text: 'This is imp', mode: 'word' })
@@ -47,7 +47,7 @@ const streamResponse = await proxyApiRequest({
 assert.equal(await streamResponse.text(), 'ossible');
 
 const invalidUpstream = await proxyApiRequest({
-  request: new Request('https://en-intellisense.example/api/status'),
+  request: new Request('https://swash.example/api/status'),
   env: { API_UPSTREAM: 'http://insecure.example' }
 });
 assert.equal(invalidUpstream.status, 502);

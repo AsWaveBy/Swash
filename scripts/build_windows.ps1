@@ -9,10 +9,10 @@ $projectRoot = Split-Path -Parent $PSScriptRoot
 $venvRoot = Join-Path $projectRoot ".venv-build"
 $python = Join-Path $venvRoot "Scripts\python.exe"
 $distRoot = Join-Path $projectRoot "dist"
-$appRoot = Join-Path $distRoot "En-IntelliSense"
-$appExe = Join-Path $appRoot "En-IntelliSense.exe"
-$portableZip = Join-Path $distRoot "En-IntelliSense-Portable.zip"
-$setupExe = Join-Path $distRoot "En-IntelliSense-Setup.exe"
+$appRoot = Join-Path $distRoot "Swash"
+$appExe = Join-Path $appRoot "Swash.exe"
+$portableZip = Join-Path $distRoot "Swash-Portable.zip"
+$setupExe = Join-Path $distRoot "Swash-Setup.exe"
 $temporaryCertificate = $null
 
 function Find-SignTool {
@@ -93,14 +93,14 @@ try {
         Remove-Item -LiteralPath $setupExe -Force
     }
     if ($env:WINDOWS_CERTIFICATE_BASE64 -and -not $env:WINDOWS_CERTIFICATE_PATH) {
-        $temporaryCertificate = Join-Path $env:TEMP "en-intellisense-signing.pfx"
+        $temporaryCertificate = Join-Path $env:TEMP "swash-signing.pfx"
         [IO.File]::WriteAllBytes($temporaryCertificate, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE_BASE64))
         $env:WINDOWS_CERTIFICATE_PATH = $temporaryCertificate
     }
 
     & $python -m pip install --disable-pip-version-check -r (Join-Path $projectRoot "requirements-build.txt")
     & $python (Join-Path $projectRoot "scripts\build_icon.py")
-    & $python -m PyInstaller --noconfirm --clean (Join-Path $projectRoot "En-IntelliSense.spec")
+    & $python -m PyInstaller --noconfirm --clean (Join-Path $projectRoot "Swash.spec")
 
     Invoke-CodeSign $appExe
 
@@ -108,7 +108,7 @@ try {
 
     $iscc = Find-InnoCompiler
     if ($iscc) {
-        & $iscc "/DMyAppVersion=$Version" (Join-Path $projectRoot "installer\En-IntelliSense.iss")
+        & $iscc "/DMyAppVersion=$Version" (Join-Path $projectRoot "installer\Swash.iss")
         if ($LASTEXITCODE -ne 0) {
             throw "Inno Setup failed."
         }

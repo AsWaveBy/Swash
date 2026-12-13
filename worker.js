@@ -24,7 +24,7 @@ function apiBase(env) {
 }
 
 function headers(env) {
-  return { authorization: `Bearer ${env.OPENAI_API_KEY}`, 'content-type': 'application/json', accept: 'application/json', 'user-agent': 'En-IntelliSense/1.0' };
+  return { authorization: `Bearer ${env.OPENAI_API_KEY}`, 'content-type': 'application/json', accept: 'application/json', 'user-agent': 'Swash/1.0' };
 }
 
 async function fetchWithRetry(url, options) {
@@ -135,7 +135,7 @@ async function chat(request, env) {
   if (!message) return json({ error: 'Message cannot be empty' }, 400);
   const history = (Array.isArray(data.history) ? data.history : []).slice(-8).map(item => `${item.role || 'user'}: ${String(item.content || '').slice(0, 1000)}`).join('\n');
   const prompt = `Current draft:\n${String(data.context || '').slice(-5000)}\n\nSelected text:\n${String(data.selection || '').slice(0, 2000) || '(none)'}\n\nRecent conversation:\n${history || '(none)'}\n\nLearner: ${message}`;
-  const instructions = 'You are En-IntelliSense, a bilingual English writing tutor. Reply primarily in concise Chinese with useful English examples. Explain tone and nuance plainly and give immediately usable writing.';
+  const instructions = 'You are Swash, a bilingual English writing tutor. Reply primarily in concise Chinese with useful English examples. Explain tone and nuance plainly and give immediately usable writing.';
   return json({ reply: (await chatText(env, instructions, prompt, 500)).trim() });
 }
 

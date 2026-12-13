@@ -1,9 +1,11 @@
 .env
 __pycache__/
 *.pyc
-.enwrite.pid
-server.log
-server-error.log
+server.pid
+*.log
+.venv/
+.tmp/
+.impeccable/
 .wrangler/
 .edgeone/
 .dev.vars

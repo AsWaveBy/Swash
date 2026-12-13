@@ -8,6 +8,7 @@ datas = [
     (str(root / "app.js"), "."),
     (str(root / "completion.js"), "."),
     (str(root / "logo.svg"), "."),
+    (str(root / "fonts"), "fonts"),
 ]
 
 a = Analysis(
@@ -30,7 +31,7 @@ exe = EXE(
     a.scripts,
     [],
     exclude_binaries=True,
-    name="En-IntelliSense",
+    name="Swash",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -53,5 +54,5 @@ coll = COLLECT(
     strip=False,
     upx=True,
     upx_exclude=[],
-    name="En-IntelliSense",
+    name="Swash",
 )

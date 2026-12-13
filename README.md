@@ -1,86 +1,74 @@
 <div align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg"><img src="docs/assets/en-intellisense-logo.svg" width="340" alt="En-IntelliSense logo" /></picture>
-  <h1>En-IntelliSense</h1>
-  <p><strong>先理解你想表达什么，再帮你写得更自然。</strong></p>
-  <p>Context-aware English completion, review, and rewriting for learners.</p>
+  <img src="docs/assets/aswaveby-icon-color.svg" width="96" alt="Aswaveby mark" />
+  <h1>Swash</h1>
+  <p><strong>Reads the whole draft first, then helps you say it in natural English.</strong></p>
+  <p>Completion, review and Chinese explanations for English learners. A project by <a href="https://github.com/Hixz12-ASW">Aswaveby</a>.</p>
   <p>
     <strong>English</strong>
     &nbsp;&middot;&nbsp;
     <a href="README.zh-CN.md">简体中文</a>
-    &nbsp;&middot;&nbsp;
-    <a href="README.es.md">Español</a>
-    &nbsp;&middot;&nbsp;
-    <a href="README.ja.md">日本語</a>
-    &nbsp;&middot;&nbsp;
-    <a href="README.ru.md">Русский</a>
   </p>
   <p>
-    <a href="#demo">See it in action</a>
-    &nbsp;&middot;&nbsp;
-    <a href="https://github.com/ETOLucy/En-IntelliSense/releases/latest">Download Windows EXE</a>
-    &nbsp;&middot;&nbsp;
     <a href="#run">Run locally</a>
     &nbsp;&middot;&nbsp;
-    <a href="https://github.com/ETOLucy/En-IntelliSense">GitHub Repository</a>
-  </p>
-  <p>
-    <img src="https://img.shields.io/badge/completion-word%20%7C%20phrase%20%7C%20sentence-1f6f5b?style=flat-square" alt="Word, phrase, and sentence completion" />
-    <img src="https://img.shields.io/badge/AI-bring%20your%20own%20model-3a7ca5?style=flat-square" alt="Bring your own model" />
-    <img src="https://img.shields.io/badge/storage-local--first-3a7ca5?style=flat-square" alt="Local-first storage" />
-    <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-c65d3b?style=flat-square" alt="MIT license" /></a>
+    <a href="#windows-app">Windows app</a>
+    &nbsp;&middot;&nbsp;
+    <a href="#origin">Origin</a>
+    &nbsp;&middot;&nbsp;
+    <a href="LICENSE">MIT license</a>
   </p>
 </div>
 
 ---
 
-En-IntelliSense understands the intent behind the whole draft before it suggests the next word. It combines word, phrase, and sentence completion with contextual review, exact issue highlighting, bilingual explanations, and one-click repairs.
+Swash infers what you mean from the whole draft before it suggests the next word. It brings word, phrase and sentence completion together with contextual review, exact issue highlighting, Chinese explanations and one-click repairs. It fixes your writing without replacing your voice.
+
+The current version is built for Chinese-speaking learners. Explanations are in Chinese, and finished emails can go straight to QQ Mail or 163 Mail.
 
 ## Demo
 
-![En-IntelliSense writing workspace](docs/assets/demo.png)
+![The Swash writing workspace](docs/assets/demo.png)
 
 ### From Chinese-style English to natural writing
 
-The learner writes an essay using direct Chinese logic. En-IntelliSense infers the intended argument, highlights five exact source problems, explains each issue in Chinese, and provides one-click natural replacements without rewriting the learner's entire voice.
+The learner writes an essay with Chinese logic. Swash infers the argument, marks the exact problems in the text, explains each one in Chinese and offers a natural replacement. The rest of the essay stays as written.
 
-![Context-aware review correcting Chinese-style English](docs/assets/demo-chinese-logic.png)
+![Swash reviewing an essay written with Chinese logic](docs/assets/demo-chinese-logic.png)
 
 ### Finish in your webmail
 
-For letters and emails, the finished draft carries the recipient, subject, and body into QQ Mail, 163 Mail, Gmail, or a custom webmail compose URL. QQ Mail and 163 Mail also copy the complete email automatically as a fallback if login removes compose parameters.
+A finished letter carries its recipient, subject and body into QQ Mail, 163 Mail, Gmail or a custom compose URL. For QQ Mail and 163 Mail, Swash also copies the whole email in case the login page drops the parameters.
 
-![Choose a webmail provider and carry over the finished email](docs/assets/demo-email.png)
+![Choosing a webmail provider for a finished email](docs/assets/demo-email.png)
 
 ## Features
 
-- Local word completion and model-powered phrase/sentence completion.
-- Whole-draft intent inference passed into subsequent completions.
-- Automatic and manual writing review for grammar, clarity, wording, repetition, and tone.
-- Exact issue highlighting, source location, Chinese explanation, and one-click replacement.
-- Subject and selected-text polishing with three level-appropriate alternatives.
-- Translation, explanation, simplification, and contextual bilingual chat.
-- Useful phrases replace the selection or current sentence instead of appending duplicate text.
-- Letter, essay, and message formats with local draft persistence.
-- Finish a letter in QQ Mail, 163 Mail, Gmail, or a custom webmail compose URL with recipient, subject, and body carried over.
-- Keep completed documents in a local Finished archive and reopen any item as an editable copy.
+- Local word completion, plus phrase and sentence completion from your model.
+- Whole-draft intent inference that feeds every later completion.
+- Automatic and manual review for grammar, clarity, wording, repetition and tone.
+- Exact issue highlighting with a Chinese explanation and one-click replacement.
+- Polish for the subject line or selected text, with three level-appropriate options.
+- Translate, explain, simplify and chat about your writing in both languages.
+- Useful phrases replace the selection or the current sentence instead of adding duplicate text.
+- Letter, essay and message formats, saved in your browser.
+- Webmail handoff to QQ Mail, 163 Mail, Gmail or a custom compose URL.
+- A Finished archive; reopen any item as an editable copy.
 
-<a id="model-quota-and-privacy"></a>
+## AI model, cost and privacy
 
-## AI model, cost, and privacy
+Swash ships without a language model, a shared API key or free AI credit. AI completion, review, polish and chat use an OpenAI-compatible provider that you configure yourself. Fees, rate limits, data retention and privacy terms come from that provider.
 
-En-IntelliSense does not include a language model, shared API key, or free AI credit. AI completion, review, rewriting, and chat require each user to configure their own OpenAI-compatible model provider. Any fees, rate limits, retention rules, and privacy terms belong to that provider; the project does not provide or endorse unofficial relay services.
+Without an API key, Swash still opens. Local word completion, drafts, the Finished archive and webmail handoff all work. The coach shows `Add API key for AI` until a model is configured.
 
-Without an API key, the app still opens and supports local word completion, drafts, finished documents, and email handoff. The coach displays `Add API key for AI`; model-powered phrase/sentence completion, review, polish, and chat remain unavailable until configuration is added.
+Drafts, finished documents and webmail settings stay in your browser's `localStorage`. There are no server-side accounts and no draft database. Different devices, browsers and browser profiles cannot see each other's drafts. People who share one browser profile also share its data, so use separate profiles on a shared computer.
 
-In this architecture, multi-user isolation relies on browser-local storage rather than server-side accounts. Drafts, finished documents, and custom webmail settings are stored only in the browser's `localStorage`; the application has no server-side draft database. Visitors using different devices, browsers, or browser profiles cannot see one another's local drafts. People sharing the same browser profile also share that profile's site storage, so use separate browser profiles on a shared computer or clear the site's local data afterward.
+AI actions send the relevant text to the provider you chose. Swash does not store those requests, and API responses use `Cache-Control: no-store`. Check your provider's terms before you process sensitive writing. A `.env` file is plain text: keep it private, never commit it and never paste an API key into an issue.
 
-AI-powered actions send the relevant draft text to the provider selected by the user. The application does not persist those requests, and API responses use `Cache-Control: no-store`; review the provider's privacy terms before processing confidential or sensitive writing. A desktop `.env` file is local plaintext: keep it private, never commit it, and never paste an API key into a GitHub issue.
+<a id="run"></a>
 
-Self-hosted Cloudflare deployments can use Workers AI and consume the deploying account's quota. That quota is not bundled with the Windows EXE and is never shared from the maintainer's personal account.
+## Configure and run
 
-## Configure
-
-Copy `.env.example` to `.env` and enter credentials from your own provider:
+Python 3.9 or newer is required. Copy `.env.example` to `.env` and fill in your own provider:
 
 ```dotenv
 OPENAI_API_KEY=your_own_api_key
@@ -90,57 +78,52 @@ OPENAI_AUTOCOMPLETE_MODEL=gpt-4.1-mini
 OPENAI_API_STYLE=chat
 ```
 
-Use model names supported by the selected provider. `OPENAI_MODEL` handles tutoring and review; `OPENAI_AUTOCOMPLETE_MODEL` may use a faster model for inline completion. Compatible providers may use a different `OPENAI_BASE_URL`.
-
-Never commit `.env` or place an API key in browser-side JavaScript.
-
-## Run
-
-Python 3.9 or newer is required.
+`OPENAI_MODEL` handles tutoring and review. `OPENAI_AUTOCOMPLETE_MODEL` can be a faster model for inline completion. Use model names your provider supports.
 
 ```powershell
 python -m pip install -r requirements.txt
 python server.py
 ```
 
-Open `http://127.0.0.1:8000`.
+Open `http://127.0.0.1:8000`. To use another port, set the `SWASH_PORT` environment variable before you start the server (for example `$env:SWASH_PORT = "8080"` in PowerShell).
 
-## Windows desktop app
+### Docker
 
-For normal use, download `En-IntelliSense-Setup.exe` from the [latest GitHub release](https://github.com/ETOLucy/En-IntelliSense/releases/latest). The installer creates a Start menu shortcut and can optionally create a desktop shortcut. `En-IntelliSense-Portable.zip` remains available for users who do not want to install it.
+```powershell
+docker compose up -d --build
+```
 
-> **Signing status:** The installer can be built and used without a certificate, but Windows may show an unknown-publisher or SmartScreen warning. The build supports adding a trusted timestamped signature to both the application and installer later.
+Compose reads your `.env` and serves Swash at `http://127.0.0.1:18080`. Change the port with `SWASH_DOCKER_PORT`.
 
-The following command is only for developers who changed the source and need to rebuild the EXE:
+## How to use
+
+- Choose Auto, Word, Phrase or Sentence completion. Press `Tab` to accept and `Esc` to dismiss.
+- Pause after typing to start a review, or press **Review**.
+- Click a review item to select its source text, then press **Apply 修改** to replace it.
+- Select text, or place the cursor in a sentence, before you use Polish, Explain or Simplify.
+- A Useful phrase replaces the selection or the current sentence.
+
+<a id="windows-app"></a>
+
+## Windows app
+
+No installer has been released yet. To build one from source:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\build_windows.ps1
 ```
 
-The installer is written to `dist/En-IntelliSense-Setup.exe`; the portable build is `dist/En-IntelliSense-Portable.zip`. If Inno Setup 6 is not installed locally, the script still builds the portable ZIP and skips the installer. The app bundles the local Python service and frontend, chooses an available loopback port automatically, and opens the workspace in a native WebView2 window. Python is not required on the target computer; Microsoft Edge WebView2 Runtime is required and is already included with current Windows 10/11 installations.
+The script writes `dist/Swash-Setup.exe` and `dist/Swash-Portable.zip`. Without Inno Setup 6 it builds only the portable ZIP. The app bundles the local Python service and the interface, picks a free loopback port and opens a WebView2 window. Target computers need Microsoft Edge WebView2 Runtime, which current Windows 10 and 11 already include. They do not need Python.
 
-API keys and maintainer-owned model resources are never embedded in the executable. On first launch, Model settings accepts an OpenAI or compatible provider URL, API key, model names, and API type, with a connection test before saving. The key is protected for the current Windows account with Windows DPAPI, stored in `%APPDATA%\En-IntelliSense\config.json`, and applied immediately. Environment variables and `.env` remain supported for development.
+API keys are never built into the executable. On first launch, Model settings asks for the provider URL, API key, model names and API type, and tests the connection before saving. The key is protected for the current Windows account with DPAPI and stored in `%APPDATA%\Swash\config.json`.
 
-To sign later, set `WINDOWS_CERTIFICATE_PATH`, `WINDOWS_CERTIFICATE_PASSWORD`, and optionally `WINDOWS_TIMESTAMP_URL` before running the same build command. GitHub Actions uses the `WINDOWS_CERTIFICATE_BASE64` and `WINDOWS_CERTIFICATE_PASSWORD` repository secrets.
+The build is unsigned for now, so Windows may show an unknown-publisher or SmartScreen warning. To sign it later, set `WINDOWS_CERTIFICATE_PATH`, `WINDOWS_CERTIFICATE_PASSWORD` and optionally `WINDOWS_TIMESTAMP_URL` before running the build. Pushing a `v*` tag runs the GitHub Actions release, which reads the `WINDOWS_CERTIFICATE_BASE64` and `WINDOWS_CERTIFICATE_PASSWORD` secrets.
 
-## Test
+## Deploy
 
-```powershell
-python -m unittest discover -p "test_*.py"
-npm test
-```
+### Cloudflare Workers
 
-## Use
-
-- Choose Auto, Word, Phrase, or Sentence completion. Press `Tab` to accept and `Esc` to dismiss.
-- Pause after typing to trigger contextual review, or press **Review**.
-- Click a review item to select its exact source text, then press **Apply 修改** to replace it.
-- Select text, or place the cursor in a sentence, before using Polish, Explain, or Simplify.
-- Clicking a Useful phrase replaces the selection/current sentence.
-
-## Cloudflare
-
-The repository serves the frontend and API from one Worker. Cloudflare Workers AI is the default backend, so a free deployment works without an external API key. To use an OpenAI-compatible provider instead, add `OPENAI_API_KEY` and `OPENAI_BASE_URL` as Worker secrets.
+One Worker serves the interface and the API. It uses Cloudflare Workers AI by default, so it runs without an external key and draws on your own Cloudflare quota. To use an OpenAI-compatible provider instead, add Worker secrets.
 
 ```powershell
 npx wrangler login
@@ -151,14 +134,27 @@ npx wrangler secret put OPENAI_API_KEY
 npx wrangler secret put OPENAI_BASE_URL
 ```
 
-## EdgeOne Pages
+### EdgeOne Pages
 
-To deploy your own copy, import this GitHub repository into EdgeOne Pages, use `main` as the production branch, and leave the build command empty. The checked-in `edgeone.json` publishes `public/` and deploys the Node Functions under `node-functions/`. Those functions forward `/api/*` to the Cloudflare Worker, so no model API key is stored in EdgeOne.
+Import this repository into EdgeOne Pages, use `main` as the production branch and leave the build command empty. `edgeone.json` publishes `public/` and deploys the functions in `node-functions/`, which forward `/api/*` to your Cloudflare Worker. Set the `API_UPSTREAM` environment variable to your Worker's HTTPS URL. No model key is stored in EdgeOne.
 
-## Friendly Links
+## Test
 
-- [LINUX DO - A new kind of community](https://linux.do/)
+```powershell
+python -m unittest discover -p "test_*.py"
+npm test
+```
+
+<a id="origin"></a>
+
+## Origin
+
+Swash is an adaptation of [En-IntelliSense](https://github.com/ETOLucy/WriteMelo/tree/134c9f9d17097f165a942c59c743c38755ab4ef3) by [ETOLucy](https://github.com/ETOLucy). It starts from revision `134c9f9`, which was released under the MIT license. Thanks to ETOLucy for the original work.
+
+- Swash changes the name, the visual identity and the documentation. The features match that revision.
+- The upstream project is now called WriteMelo, and its current version uses GPL-3.0. Swash contains no upstream code from after revision `134c9f9`.
+- The original copyright notice is kept in [LICENSE](LICENSE).
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). Copyright (c) 2026 Hixz12 and Copyright (c) 2026 ETOLucy.

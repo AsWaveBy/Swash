@@ -3,28 +3,29 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="En-IntelliSense is a context-aware English writing workspace with autocomplete and inline review." />
-    <title>En-IntelliSense</title>
+    <meta name="description" content="Swash is a context-aware English writing workspace with completion, review and Chinese explanations. A project by Aswaveby." />
+    <meta name="theme-color" content="#0067CE" />
+    <title>Swash</title>
     <link rel="icon" href="logo.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
     <div class="app-shell">
       <header class="topbar">
-        <a class="brand" href="#" aria-label="En-IntelliSense home"><img class="brand-mark" src="logo.svg" alt="" /><span>En-IntelliSense</span></a>
+        <a class="brand" href="#" aria-label="Swash home"><img class="brand-mark" src="logo.svg" alt="" /><span>Swash</span></a>
         <div class="draft-state"><span class="saved-dot"></span><span id="saveStatus">Saved in this browser</span></div>
         <div class="top-actions">
-          <button class="share-button" id="shareButton" type="button" title="Copy a link to En-IntelliSense">Share</button>
+          <button class="share-button" id="shareButton" type="button" title="Copy a link to Swash">Share</button>
           <button class="coach-toggle" id="coachToggle" type="button" aria-controls="writingCoach" aria-expanded="true">Coach</button>
-          <button class="icon-btn" id="themeButton" type="button" aria-label="Toggle dark mode" title="Toggle theme">◐</button>
+          <button class="icon-btn" id="themeButton" type="button" aria-label="Toggle dark mode" title="Toggle theme"><svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" /></svg><svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" /></svg></button>
         </div>
       </header>
 
       <main>
         <aside class="left-panel">
-          <button class="new-letter" id="newDraftButton" type="button"><span aria-hidden="true">+</span> New draft</button>
+          <button class="new-letter" id="newDraftButton" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg> New draft</button>
           <nav class="draft-nav" aria-label="Documents">
-            <p class="nav-label">WORKSPACE</p>
+            <p class="nav-label">Workspace</p>
             <button class="nav-item active" id="draftsNav" type="button"><span>Drafts</span><span class="count" id="draftCount">1</span></button>
             <button class="nav-item" id="finishedNav" type="button"><span>Finished</span><span class="count" id="finishedCount">0</span></button>
           </nav>
@@ -70,9 +71,9 @@
         <section class="workspace">
           <div class="compose-view" id="composeView">
           <div class="letter-heading">
-            <div><span class="eyebrow" id="documentType">DRAFT LETTER</span><input class="title-input" id="title" value="A letter to an old friend" aria-label="Document title" /></div>
+            <div><span class="eyebrow" id="documentType">Draft letter</span><input class="title-input" id="title" value="A letter to an old friend" aria-label="Document title" /></div>
             <div class="more-menu-wrap">
-              <button class="more-btn" id="moreButton" type="button" aria-label="More actions" title="More actions" aria-expanded="false" aria-controls="documentMenu">•••</button>
+              <button class="more-btn" id="moreButton" type="button" aria-label="More actions" title="More actions" aria-expanded="false" aria-controls="documentMenu"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.2" /><circle cx="12" cy="12" r="1.2" /><circle cx="19" cy="12" r="1.2" /></svg></button>
               <div class="document-menu hidden" id="documentMenu" role="menu">
                 <button type="button" role="menuitem" data-doc-action="review">Review now</button>
                 <button type="button" role="menuitem" data-doc-action="copy">Copy draft</button>
@@ -95,7 +96,7 @@
           </div>
 
           <div class="assist-result hidden" id="assistResult" aria-live="polite">
-            <div class="assist-head"><strong id="assistTitle">Writing help</strong><button id="closeAssist" type="button" aria-label="Close">×</button></div>
+            <div class="assist-head"><strong id="assistTitle">Writing help</strong><button id="closeAssist" type="button" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg></button></div>
             <div id="assistContent"></div>
           </div>
 
@@ -114,32 +115,32 @@ Life here has been busy, but in a good way. Last weekend, I</textarea>
           <div class="editor-footer">
             <span><strong id="wordCount">0</strong> words</span>
             <span class="shortcut"><kbd>Tab</kbd> accept <kbd>Esc</kbd> dismiss</span>
-            <button class="send-button" id="finishButton" type="button">Finish draft <span aria-hidden="true">→</span></button>
+            <button class="send-button" id="finishButton" type="button">Finish draft <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg></button>
           </div>
           </div>
 
           <section class="archive-view hidden" id="finishedView" aria-labelledby="finishedViewTitle">
             <header class="archive-heading">
-              <div><span class="eyebrow">DOCUMENT ARCHIVE</span><h1 id="finishedViewTitle">Finished documents</h1></div>
-              <button class="archive-new" id="archiveNewDraft" type="button"><span aria-hidden="true">+</span> New draft</button>
+              <div><span class="eyebrow">Document archive</span><h1 id="finishedViewTitle">Finished documents</h1></div>
+              <button class="archive-new" id="archiveNewDraft" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg> New draft</button>
             </header>
             <div class="finished-list" id="finishedList"></div>
           </section>
         </section>
 
         <aside class="coach-panel" id="writingCoach">
-          <div class="coach-head"><div class="coach-title"><strong>Writing coach</strong><span class="connection-state" id="connectionState"><i></i> Checking model</span></div><button class="icon-btn" id="closeCoach" type="button" aria-label="Close writing coach">×</button></div>
+          <div class="coach-head"><div class="coach-title"><strong>Writing coach</strong><span class="connection-state" id="connectionState"><i></i> Checking model</span></div><button class="icon-btn" id="closeCoach" type="button" aria-label="Close writing coach"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg></button></div>
           <div class="coach-tabs" role="tablist"><button class="active" type="button" data-coach-tab="coach">Coach</button><button type="button" data-coach-tab="chat">Ask AI</button></div>
           <div id="coachView">
           <div class="score-block"><div class="score-label"><span>Writing flow</span><strong id="flowLabel">Good</strong></div><div class="score-bar"><span id="flowBar"></span></div><p id="flowNote">Your writing feels warm and easy to follow.</p></div>
           <div class="insights">
-            <div class="review-heading"><p class="nav-label">LIVE REVIEW <span id="reviewCount"></span></p><button id="reviewDraft" type="button">Review</button></div>
+            <div class="review-heading"><p class="nav-label">Live review <span id="reviewCount"></span></p><button id="reviewDraft" type="button">Review</button></div>
             <p class="review-status" id="reviewStatus">Pause after writing and the coach will review the draft.</p>
             <p class="intent-note hidden" id="intentNote"></p>
-            <div id="issueList"><div class="insight"><span class="insight-mark green">✓</span><span><strong>No issues yet</strong><small>Keep writing and the coach will review your draft.</small></span></div></div>
+            <div id="issueList"><div class="insight"><span class="insight-mark green"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg></span><span><strong>No issues yet</strong><small>Keep writing and the coach will review your draft.</small></span></div></div>
           </div>
           <div class="phrase-bank">
-            <div class="section-title"><span>Useful phrases</span><button id="refreshPhrases" type="button" aria-label="Refresh phrases" title="Refresh phrases">↻</button></div>
+            <div class="section-title"><span>Useful phrases</span><button id="refreshPhrases" type="button" aria-label="Refresh phrases" title="Refresh phrases"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8" /><path d="M21 3v5h-5" /></svg></button></div>
             <div id="phraseList"></div>
           </div>
           </div>
@@ -158,14 +159,14 @@ Life here has been busy, but in a good way. Last weekend, I</textarea>
     <div class="email-modal hidden" id="emailModal" role="dialog" aria-modal="true" aria-labelledby="emailModalTitle">
       <button class="modal-backdrop" id="emailBackdrop" type="button" aria-label="Close email options"></button>
       <section class="email-dialog">
-        <div class="email-dialog-head"><div><span>READY TO SEND</span><h2 id="emailModalTitle">Open in your email</h2></div><button id="closeEmailModal" type="button" aria-label="Close">×</button></div>
+        <div class="email-dialog-head"><div><span>Ready to send</span><h2 id="emailModalTitle">Open in your email</h2></div><button id="closeEmailModal" type="button" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg></button></div>
         <div class="email-summary"><label for="emailRecipientInput">To / 收件人</label><input id="emailRecipientInput" type="email" placeholder="recipient@example.com" autocomplete="email" required aria-describedby="recipientHelp" /><span>Subject</span><strong id="emailSummarySubject">No subject</strong></div>
         <p class="email-import-note" id="recipientHelp"><strong>To</strong> is the address of the person who will receive this email. The recipient, subject, and letter body will be carried into the compose window. QQ Mail and 163 Mail also copy the complete draft as a backup.</p>
         <div class="email-provider-grid">
           <button type="button" data-email-provider="qq"><i class="provider-mark qq">QQ</i><span><strong>QQ Mail</strong><small>Open QQ 邮箱写信</small></span></button>
           <button type="button" data-email-provider="netease"><i class="provider-mark netease">163</i><span><strong>163 Mail</strong><small>Open 163 邮箱写信</small></span></button>
           <button type="button" data-email-provider="gmail"><i class="provider-mark gmail">G</i><span><strong>Gmail</strong><small>Open a pre-filled draft</small></span></button>
-          <button type="button" data-email-provider="custom" aria-expanded="false" aria-controls="customProviderPanel"><i class="provider-mark custom">+</i><span><strong>Custom</strong><small>Use another webmail</small></span></button>
+          <button type="button" data-email-provider="custom" aria-expanded="false" aria-controls="customProviderPanel"><i class="provider-mark custom"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></i><span><strong>Custom</strong><small>Use another webmail</small></span></button>
         </div>
         <div class="custom-provider-panel hidden" id="customProviderPanel">
           <label for="customProviderUrl">Compose URL template</label>

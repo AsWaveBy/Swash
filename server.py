@@ -16,10 +16,10 @@ import requests
 SOURCE_ROOT = Path(__file__).resolve().parent
 ROOT = Path(getattr(sys, "_MEIPASS", SOURCE_ROOT))
 CONFIG_ROOT = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else SOURCE_ROOT
-USER_CONFIG_ROOT = Path(os.getenv("APPDATA", CONFIG_ROOT)) / "En-IntelliSense"
+USER_CONFIG_ROOT = Path(os.getenv("APPDATA", CONFIG_ROOT)) / "Swash"
 USER_CONFIG_PATH = USER_CONFIG_ROOT / "config.json"
-HOST = os.getenv("ENWRITE_HOST", "127.0.0.1")
-PORT = int(os.getenv("ENWRITE_PORT", "8000"))
+HOST = os.getenv("SWASH_HOST", "127.0.0.1")
+PORT = int(os.getenv("SWASH_PORT", "8000"))
 MODEL_CONFIG_KEYS = {
     "base_url": "OPENAI_BASE_URL",
     "model": "OPENAI_MODEL",
@@ -104,7 +104,7 @@ def public_config():
 
 
 def desktop_mode():
-    return bool(getattr(sys, "frozen", False) or os.getenv("ENWRITE_DESKTOP") == "1")
+    return bool(getattr(sys, "frozen", False) or os.getenv("SWASH_DESKTOP") == "1")
 
 
 def validate_model_config(data):
@@ -159,11 +159,11 @@ def save_user_config(data):
 
 
 def load_dotenv():
-    configured_path = os.getenv("ENWRITE_ENV_FILE")
+    configured_path = os.getenv("SWASH_ENV_FILE")
     candidates = [Path(configured_path).expanduser()] if configured_path else []
     candidates.extend([
         CONFIG_ROOT / ".env",
-        Path(os.getenv("APPDATA", CONFIG_ROOT)) / "En-IntelliSense" / ".env",
+        Path(os.getenv("APPDATA", CONFIG_ROOT)) / "Swash" / ".env",
     ])
     path = next((candidate for candidate in candidates if candidate.is_file()), None)
     if path is None:
@@ -193,7 +193,7 @@ load_dotenv()
 apply_user_config()
 
 
-class EnWriteHandler(SimpleHTTPRequestHandler):
+class SwashHandler(SimpleHTTPRequestHandler):
     extensions_map = {**SimpleHTTPRequestHandler.extensions_map, ".js": "text/javascript", ".css": "text/css"}
 
     def __init__(self, *args, **kwargs):
@@ -363,7 +363,7 @@ class EnWriteHandler(SimpleHTTPRequestHandler):
             for item in history if isinstance(item, dict)
         )
         instructions = (
-            "You are En-IntelliSense's bilingual English writing tutor. Help a Chinese learner understand and improve their own writing. "
+            "You are Swash's bilingual English writing tutor. Help a Chinese learner understand and improve their own writing. "
             "Reply primarily in concise Chinese, keeping English examples where useful. Explain tone and nuance plainly, adapt to the learner, "
             "and never replace their whole draft unless asked. When suggesting English, give an immediately usable version."
         )
@@ -430,7 +430,7 @@ class EnWriteHandler(SimpleHTTPRequestHandler):
         return response.json().get("choices", [{}])[0].get("message", {}).get("content", "")
 
     def model_headers(self):
-        return {"Authorization": f"Bearer {api_key_value()}", "Content-Type": "application/json", "Accept": "application/json", "User-Agent": "Mozilla/5.0 En-IntelliSense/1.0"}
+        return {"Authorization": f"Bearer {api_key_value()}", "Content-Type": "application/json", "Accept": "application/json", "User-Agent": "Mozilla/5.0 Swash/1.0"}
 
     def model_post(self, url, **kwargs):
         last_error = None
@@ -564,5 +564,5 @@ def api_key_value():
 
 
 if __name__ == "__main__":
-    print(f"En-IntelliSense running at http://{HOST}:{PORT}")
-    ThreadingHTTPServer((HOST, PORT), EnWriteHandler).serve_forever()
+    print(f"Swash running at http://{HOST}:{PORT}")
+    ThreadingHTTPServer((HOST, PORT), SwashHandler).serve_forever()

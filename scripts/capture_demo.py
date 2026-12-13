@@ -41,7 +41,7 @@ def capture(socket, name):
 
 
 def main():
-    profile = tempfile.mkdtemp(prefix="en-intellisense-demo-")
+    profile = tempfile.mkdtemp(prefix="swash-demo-")
     process = subprocess.Popen([
         str(CHROME), "--headless=new", "--disable-gpu", "--hide-scrollbars",
         "--remote-allow-origins=*", f"--remote-debugging-port={PORT}",
@@ -72,7 +72,7 @@ def main():
             "recipient": "emma@example.com",
             "subject": "Greetings from Shanghai",
         }
-        evaluate(socket, f"localStorage.setItem('enwrite-draft', {json.dumps(json.dumps(letter))}); location.reload();")
+        evaluate(socket, f"localStorage.setItem('swash-draft', {json.dumps(json.dumps(letter))}); location.reload();")
         time.sleep(2)
         evaluate(socket, "clearTimeout(completionTimer); if (completionRequest) completionRequest.abort(); clearTimeout(reviewTimer); if (reviewRequest) reviewRequest.abort(); modelThinking.classList.add('hidden'); saveStatus.textContent = 'Draft saved'; showSuggestion('\\n\\nI would love to hear how the garden is growing.', 'sentence');")
         capture(socket, "demo.png")
@@ -91,7 +91,7 @@ def main():
             "recipient": "",
             "subject": "",
         }
-        evaluate(socket, f"localStorage.setItem('enwrite-draft', {json.dumps(json.dumps(draft))}); location.reload();")
+        evaluate(socket, f"localStorage.setItem('swash-draft', {json.dumps(json.dumps(draft))}); location.reload();")
         time.sleep(2)
         evaluate(socket, "clearTimeout(completionTimer); if (completionRequest) completionRequest.abort(); clearTimeout(reviewTimer); if (reviewRequest) reviewRequest.abort(); reviewDraft(true);")
         for _ in range(60):
