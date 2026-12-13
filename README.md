@@ -151,7 +151,7 @@ npm test
 
 Swash is an adaptation of [En-IntelliSense](https://github.com/ETOLucy/WriteMelo/tree/134c9f9d17097f165a942c59c743c38755ab4ef3) by [ETOLucy](https://github.com/ETOLucy). It starts from revision `134c9f9`, which was released under the MIT license. Thanks to ETOLucy for the original work.
 
-- Swash changes the name, the visual identity and the documentation. The features match that revision.
+- Swash changes the name, the visual identity and the documentation, and fixes two behaviors: switching format or starting a new draft no longer silently replaces your writing, and Writing flow now reflects the latest review instead of the word count. Everything else works as in that revision.
 - The upstream project is now called WriteMelo, and its current version uses GPL-3.0. Swash contains no upstream code from after revision `134c9f9`.
 - The original copyright notice is kept in [LICENSE](LICENSE).
 

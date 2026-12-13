@@ -47,6 +47,9 @@ let reviewIssues = [];
 let currentIntent = '';
 let reviewTimer;
 let reviewRequest;
+let reviewPending = false;
+let reviewFailed = false;
+let reviewedText = null;
 
 function words() {
   const matches = editor.value.trim().match(/\b[\w'-]+\b/g);
@@ -179,10 +182,27 @@ async function checkModel() {
 function updateStats() {
   const count = words();
   wordCount.textContent = count;
-  const score = Math.min(94, 55 + count);
-  $('#flowBar').style.width = `${score}%`;
-  $('#flowLabel').textContent = count < 8 ? 'Start writing' : count < 25 ? 'Taking shape' : 'Good';
-  $('#flowNote').textContent = count < 8 ? 'A few more words will help the coach understand your direction.' : 'Your writing feels clear and easy to follow.';
+  let label = 'Not reviewed yet';
+  let note = 'Pause for a moment, or press Review to check this version.';
+  let fill = 0;
+  if (count < 8) {
+    label = 'Start writing';
+    note = 'A few more words will help the coach understand your direction.';
+  } else if (reviewPending) {
+    label = 'Reviewing';
+    note = 'The coach is reading the whole draft.';
+  } else if (reviewedText === editor.value) {
+    const remaining = reviewIssues.length;
+    label = remaining ? `${remaining} to fix` : 'Clear';
+    note = remaining ? 'Work through the marked issues. The coach checks again after each change.' : 'The latest review found no clear problems.';
+    fill = remaining ? Math.max(12, 100 - remaining * 15) : 100;
+  } else if (reviewFailed) {
+    label = 'Not reviewed';
+    note = 'The review did not finish. Press Review to try again.';
+  }
+  $('#flowBar').style.width = `${fill}%`;
+  $('#flowLabel').textContent = label;
+  $('#flowNote').textContent = note;
 }
 
 function renderMirror() {
@@ -214,7 +234,10 @@ async function reviewDraft(manual = true) {
   clearTimeout(reviewTimer);
   if (reviewRequest) reviewRequest.abort();
   if (!editor.value.trim()) return;
-  reviewRequest = new AbortController();
+  const request = new AbortController();
+  const reviewedSnapshot = editor.value;
+  reviewRequest = request;
+  reviewPending = true; reviewFailed = false; updateStats();
   $('#reviewDraft').disabled = true;
   $('#reviewStatus').textContent = 'Reviewing context and wording...';
   try {
@@ -226,13 +249,15 @@ async function reviewDraft(manual = true) {
     if (!response.ok) throw new Error(data.error || 'Review failed');
     currentIntent = data.intent || '';
     reviewIssues = SwashCompletion.findIssueRanges(editor.value, data.issues || []);
+    reviewedText = reviewedSnapshot;
     renderMirror(); renderReview();
     $('#reviewStatus').textContent = reviewIssues.length ? `${reviewIssues.length} possible improvement${reviewIssues.length === 1 ? '' : 's'} found.` : 'No clear problems found.';
     if (manual && !reviewIssues.length) notify('No clear writing problems found');
   } catch (error) {
-    if (error.name !== 'AbortError') $('#reviewStatus').textContent = friendlyModelError(error.message);
+    if (error.name !== 'AbortError') { $('#reviewStatus').textContent = friendlyModelError(error.message); reviewFailed = true; }
   } finally {
     $('#reviewDraft').disabled = false;
+    if (reviewRequest === request) { reviewPending = false; updateStats(); }
   }
 }
 
@@ -686,11 +711,21 @@ document.querySelectorAll('[data-completion]').forEach(button => button.addEvent
   button.classList.add('selected'); completionMode = button.dataset.completion; dismissedValue = ''; scheduleCompletion();
 }));
 
-$('#format').addEventListener('change', event => setFormat(event.target.value));
+function draftHasUserText() {
+  const text = editor.value.trim();
+  return Boolean(text) && !Object.values(content).some(preset => preset.text.trim() === text);
+}
+
+function startNewDraft() {
+  if (draftHasUserText() && !window.confirm('Start a new draft? Your current draft will be replaced. This cannot be undone.')) return;
+  showDocumentView('drafts'); setFormat($('#format').value);
+}
+
+$('#format').addEventListener('change', event => setFormat(event.target.value, !draftHasUserText()));
 $('#relationship').addEventListener('change', scheduleCompletion);
 $('#tone').addEventListener('change', scheduleCompletion);
-$('#newDraftButton').addEventListener('click', () => { showDocumentView('drafts'); setFormat($('#format').value); });
-$('#archiveNewDraft').addEventListener('click', () => { showDocumentView('drafts'); setFormat($('#format').value); });
+$('#newDraftButton').addEventListener('click', startNewDraft);
+$('#archiveNewDraft').addEventListener('click', startNewDraft);
 $('#draftsNav').addEventListener('click', () => showDocumentView('drafts'));
 $('#finishedNav').addEventListener('click', () => showDocumentView('finished'));
 $('#finishedList').addEventListener('click', event => {

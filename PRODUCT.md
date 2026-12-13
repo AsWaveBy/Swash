@@ -29,7 +29,7 @@ Most tools correct sentences one at a time or rewrite the whole text. Swash infe
 
 ## Capabilities and Constraints
 
-- Features are unchanged from the original project: local word completion; model-powered phrase and sentence completion; whole-draft intent inference; automatic and manual review; exact highlighting with Chinese explanations and one-click replacement; polish, translate, explain and simplify; bilingual chat; drafts and a Finished archive; webmail handoff.
+- Features match the original project, except that switching format or starting a new draft never silently replaces the learner's own text, and Writing flow reports the latest review result: local word completion; model-powered phrase and sentence completion; whole-draft intent inference; automatic and manual review; exact highlighting with Chinese explanations and one-click replacement; polish, translate, explain and simplify; bilingual chat; drafts and a Finished archive; webmail handoff.
 - No bundled model, shared API key or free AI credit. Without a key the app still opens and offers local word completion, drafts and email handoff.
 - Drafts, finished documents and webmail settings live only in the browser's `localStorage`. There is no server-side account or draft database.
 - The Windows app stores the API key with Windows DPAPI under `%APPDATA%\Swash\config.json`.

@@ -151,7 +151,7 @@ npm test
 
 Swash 二开自 [ETOLucy](https://github.com/ETOLucy) 的 [En-IntelliSense](https://github.com/ETOLucy/WriteMelo/tree/134c9f9d17097f165a942c59c743c38755ab4ef3)，起点是 MIT 协议下的 `134c9f9` 版本。感谢 ETOLucy 的原创工作。
 
-- Swash 改了名字、视觉风格和文档，功能和那个版本一致。
+- Swash 改了名字、视觉风格和文档，另外修了两处：切换格式或新建草稿时不会再悄悄覆盖你写的内容；Writing flow 改为反映最近一次审阅结果，不再只按字数打分。其余功能和那个版本一致。
 - 原项目现在改名叫 WriteMelo，新版本用的是 GPL-3.0。Swash 没有使用 `134c9f9` 之后的任何上游代码。
 - 原作者的版权声明完整保留在 [LICENSE](LICENSE) 里。
 
