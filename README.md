@@ -2,7 +2,7 @@
   <img src="docs/assets/aswaveby-icon-color.svg" width="96" alt="Aswaveby mark" />
   <h1>Swash</h1>
   <p><strong>Reads the whole draft first, then helps you say it in natural English.</strong></p>
-  <p>Completion, review and Chinese explanations for English learners. A project by <a href="https://github.com/Hixz12-ASW">Aswaveby</a>.</p>
+  <p>Completion, review and Chinese explanations for English learners. A project by <a href="https://github.com/AsWaveBy">Aswaveby</a>.</p>
   <p>
     <strong>English</strong>
     &nbsp;&middot;&nbsp;

@@ -2,7 +2,7 @@
   <img src="docs/assets/aswaveby-icon-color.svg" width="96" alt="Aswaveby 标志" />
   <h1>Swash</h1>
   <p><strong>先读懂整篇，再帮你把英语写自然。</strong></p>
-  <p>给英语学习者用的补全、审阅和中文讲解工具。<a href="https://github.com/Hixz12-ASW">Aswaveby</a> 出品。</p>
+  <p>给英语学习者用的补全、审阅和中文讲解工具。<a href="https://github.com/AsWaveBy">Aswaveby</a> 出品。</p>
   <p>
     <a href="README.md">English</a>
     &nbsp;&middot;&nbsp;
