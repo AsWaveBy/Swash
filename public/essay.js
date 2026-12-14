@@ -1,4 +1,5 @@
 import { MAX_ISSUES } from './limits.js';
+import { validPreferences } from './scenes.js';
 
 export function newEssay(text = '') {
   return {
@@ -18,6 +19,7 @@ export function newLibrary() {
 
 const nonempty = value => typeof value === 'string' && Boolean(value.trim());
 const offset = n => Number.isSafeInteger(n) && n >= 0;
+const timestamp = n => offset(n) && n <= 8640000000000000;
 
 function validFeedback(issue) {
   return issue && [issue.quote, issue.replacement, issue.message].every(s => nonempty(s) && s.length <= 500)
@@ -56,12 +58,15 @@ export function validLibrary(state) {
   if (state?.schema !== 1 || !Array.isArray(state.essays) || !Array.isArray(state.cards)) return false;
   const ids = new Set();
   for (const doc of state.essays) {
-    if (!nonempty(doc?.id) || ids.has(doc.id) || !offset(doc.version) || !offset(doc.updatedAt)
+    if (!nonempty(doc?.id) || ids.has(doc.id) || !offset(doc.version) || !timestamp(doc.updatedAt)
+        || !validPreferences(doc)
         || typeof doc.title !== 'string' || typeof doc.text !== 'string' || typeof doc.note !== 'string'
         || !validReview(doc)) return false;
     ids.add(doc.id);
   }
   return ids.has(state.activeId) && state.cards.every(card => validFeedback(card)
     && nonempty(card.id) && ids.has(card.essayId) && nonempty(card.reviewId)
-    && offset(card.sourceStart) && typeof card.mastered === 'boolean');
+    && offset(card.sourceStart) && typeof card.mastered === 'boolean'
+    && (card.stage === undefined || offset(card.stage))
+    && (card.dueAt === undefined || timestamp(card.dueAt)));
 }

@@ -1,37 +1,60 @@
 <div align="center">
-  <img src="docs/assets/aswaveby-icon-color.svg" width="96" alt="Aswaveby 标志" />
+  <img src="docs/assets/aswaveby-icon-color.svg" width="72" alt="Aswaveby 标志" />
   <h1>Swash</h1>
-  <p><strong>先读懂整篇，再帮你把英语写自然。</strong></p>
-  <p>给英语学习者用的补全、审阅和中文讲解工具。<a href="https://aswaveby.com/">Aswaveby</a> 出品。</p>
+  <p><strong>写英语作文，用中文弄懂每一处修改。</strong></p>
+  <p><a href="https://aswaveby.com/zh/">Aswaveby</a> 出品的英语写作教练。Swash 通读全文后标出问题，改哪一句由你决定。</p>
   <p>
-    <a href="README.md">English</a>
-    &nbsp;&middot;&nbsp;
-    <strong>简体中文</strong>
+    <a href="https://swash.aswaveby.com/?example=1"><strong>试改范文</strong></a>
+    · <a href="https://swash.aswaveby.com/">改自己的作文</a>
+    · <a href="#run">本地运行</a>
+    · <a href="README.md">English</a>
   </p>
-  <p>
-    <a href="https://swash.aswaveby.com/">免费在线试用</a>
-    &nbsp;&middot;&nbsp;
-    <a href="#run">本地运行</a>
-    &nbsp;&middot;&nbsp;
-    <a href="#windows-app">Windows 桌面版</a>
-    &nbsp;&middot;&nbsp;
-    <a href="#origin">项目来源</a>
-    &nbsp;&middot;&nbsp;
-    <a href="LICENSE">MIT 协议</a>
-  </p>
+  <a href="https://swash.aswaveby.com/?example=1">
+    <picture>
+      <source media="(max-width: 540px) and (prefers-reduced-motion: reduce)" srcset="docs/assets/swash-mobile.png" />
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/swash-review.png" />
+      <source media="(max-width: 540px)" srcset="docs/assets/swash-mobile.gif" />
+      <img src="docs/assets/swash-review.gif" width="1060" alt="Swash 用中文解释为什么 didn't wrote 应改为 didn't write。作者采纳语法修改，跳过可选建议，再对照原稿。" />
+    </picture>
+  </a>
+  <p><a href="https://swash.aswaveby.com/?example=1">试改这篇范文</a> · 免注册，不占额度 · <a href="docs/assets/swash-mobile.gif">手机动图</a> · <a href="docs/assets/swash-review.png">静态图</a></p>
 </div>
 
----
+## 哪一句真的需要改？
+
+> I didn't ~~wrote~~ **write** down the time.
+
+**didn't** 已经表示过去，后面的动词用原形 **write**。这是语法错误。范文里还有一句以 *For the exact time* 开头，换成条件句读起来更自然，但保留原句也可以。
+
+- **边读边改**　点「批改这篇」，Swash 最多标出 5 处，逐条解释。可以采纳、跳过或自己改，也能撤销刚才的采纳或跳过。
+- **回看自己的进步**　在「我的作文」里切换和管理多篇文章。「对照原稿」会标出上次提交的原文与当前稿之间的差异。
+- **留到下次再练**　把自己作文里的建议收藏到「错题本」，随时回看原句、改法、理由和出处。范文的两条建议仅供演示，不会写进你的学习记录。
+
+## 下次遇到同一句，你会怎么写？
+
+*I look forward to hear from you.* 这里的 *to* 后面该用什么形式？在错题本里先自己改一遍，再看参考答案和中文讲解。按记忆情况安排下次复习，已掌握的句子可以退出练习。
+
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/swash-practice.png" />
+    <img src="docs/assets/swash-practice.gif" width="590" alt="深色模式下，把 hear 改成 hearing，查看介词 to 后接动名词的解释，再标记为已掌握。" />
+  </picture>
+</p>
+
+演示使用一封虚构邮件，也可以[查看静态图](docs/assets/swash-practice.png)。练习在本机完成，不调用模型，也不占批改额度。
+
+## 从写作到交稿
+
+| 你想做什么 | 在哪里操作 |
+| --- | --- |
+| 针对考试或邮件练习 | 每篇可选通用、四级、六级、雅思、学术、商务邮件或日常交流，并按初、中、高级调整讲解。考试场景不提供官方评分。 |
+| 换电脑接着写 | 在「我的作文」下载或导入 JSON 备份。合并时保留已有作文和本机错题进度，冲突稿另存。 |
+| 交作业或保存反馈 | 「导出」支持 Markdown 和 Word 可打开的 RTF。当前稿和批改报告都可以打印或通过系统打印窗口另存为 PDF。 |
+| 断网后继续练习 | 在支持的浏览器中联网打开一次，等离线资源就绪后可离线写作、看记录和练错题。也可从浏览器菜单安装。AI 批改需要联网。 |
 
 ## 免费在线公测
 
-[打开 Swash](https://swash.aswaveby.com/)，无需注册、安装或填写 API Key。粘贴英语短文，点 **批改这篇**。Swash 最多标出 **5 处**原文，逐条用中文解释，区分明确错误和可选的表达建议。每一处都可以采纳、跳过或自己改，最后点 **复制全文**。
-
-[直接打开化学实验范文](https://swash.aswaveby.com/?example=1)，或点 **试试示例**，就能练习处理两条预设建议。可以重置范文，也可以点 **返回我的作文** 回到自己的草稿。范文不占额度，不进入作文列表和错题本。
-
-- 在 **我的作文** 里新建、改名、切换或删除作文。用同一浏览器用户重新打开时，可以接着写上次那一篇。每篇都保留当前稿、最近一次成功批改的原稿、反馈和处理进度。
-- 点 **对照原稿**，查看批改时的原文和当前稿有哪些不同。刚采纳或跳过一条建议后，只要没再改动正文，就可以撤销这一步。
-- 主动把想复习的建议收藏到 **错题本**，回看原句、改法、原因和来源作文。学会了可以标记为已掌握，也可以移除。
+[打开 Swash](https://swash.aswaveby.com/) 即可使用，无需注册、安装或填写 API Key。也可以[在本机自备模型](#run)，使用短语和句子补全、润色、翻译、双语对话及邮件写作工具。另见 [Windows 桌面版](#windows-app)、[项目来源](#origin)与 [MIT 协议](LICENSE)。
 
 ### 篇幅和使用额度
 
@@ -44,11 +67,11 @@
 
 ### 正文发给谁，草稿存在哪里
 
-在线版的 AI 功能仅限手动批改。只有点 **批改这篇**，Swash 才会把当前作文全文通过 Cloudflare AI Gateway 交给 [Cloudflare Workers AI](https://developers.cloudflare.com/workers-ai/platform/data-usage/) 处理。每次提交只发送一次，不会自动重试。输入、单词补全、切换或恢复作文、采纳建议和复习错题都在浏览器内完成。
+在线版的 AI 功能仅限手动批改。只有点 **批改这篇**，Swash 才会把当前作文全文、所选写作场景和英语水平通过 Cloudflare AI Gateway 交给 [Cloudflare Workers AI](https://developers.cloudflare.com/workers-ai/platform/data-usage/) 处理。每次提交只发送一次，不会自动重试。输入、单词补全、切换或恢复作文、采纳建议和复习错题都在浏览器内完成。
 
 Swash 用本站设置的短期 Cookie 和每日匿名计数来限制用量，不采集设备指纹，不把正文或批改结果存进服务端数据库。Swash 和网关都不会缓存正文或批改结果，也不会将它们写入日志。请避免提交敏感内容。
 
-共用同一浏览器用户的人也能看到作文、反馈和错题。离开共享设备前，或看到无法保存的提示时，请先复制要保留的内容。**清空草稿** 或删除作文时，会同时移除该篇的反馈和收藏。点 **清除全部学习数据** 会移除本浏览器里的全部作文、反馈和错题。清除学习数据不会重置额度。
+共用同一浏览器用户的人也能看到作文、反馈和错题。离开共享设备前，或看到无法保存的提示时，请先复制要保留的内容。**清空草稿** 或删除作文时，会同时移除该篇的反馈和收藏。点 **清除全部学习数据** 会移除本浏览器里的全部作文、反馈和错题。清除学习数据不会重置额度。已下载的文件仍会保留。备份含有明文作文和反馈，请妥善保管。
 
 <a id="run"></a>
 

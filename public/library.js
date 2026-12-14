@@ -69,18 +69,41 @@ export async function openLibrary(onStatus) {
   }
 
   async function save(next) {
+    // A confirmed removal must not replace essays imported while waiting for the lock.
+    const before = next && JSON.stringify(state);
     dirty = true;
     window.addEventListener('beforeunload', warn);
     if (blocked) return false;
     try {
       // Compare and write under one origin-wide lock. A queued request can
       // include newer keystrokes, so skip it if a previous one saved them all.
-      return await navigator.locks.request(key, async () => (!next && !dirty) || commit(next));
+      return await navigator.locks.request(key, () => {
+        if (next && JSON.stringify(state) !== before) {
+          onStatus('学习数据已有更新，请重新确认要删除的内容。');
+          return false;
+        }
+        return (!next && !dirty) || commit(next);
+      });
     } catch {
       // A destructive operation may have reached the first verified write.
       // Never autosave the old in-memory copy over that recovery marker.
       if (next) blocked = '未能确认删除结果。请先复制需要的内容，再刷新核对。';
       onStatus(blocked || unavailable);
+      return false;
+    }
+  }
+
+  async function append({ essays, cards }) {
+    if (blocked || (draft !== null && !legacy)) return false;
+    // A review or a local edit can finish while the import waits for the lock.
+    // Keep live essay references and only commit the exact merge just confirmed.
+    const before = JSON.stringify(state);
+    try {
+      return await navigator.locks.request(key, () => JSON.stringify(state) === before && commit({
+        ...state, essays: state.essays.concat(essays), cards: state.cards.concat(cards)
+      }));
+    } catch {
+      // An additive write never retires a draft. A full store need not disable editing.
       return false;
     }
   }
@@ -156,5 +179,5 @@ export async function openLibrary(onStatus) {
     if (!document.hidden) check();
     else if (dirty && !blocked) save();
   });
-  return { state, save };
+  return { state, save, append };
 }

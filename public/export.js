@@ -1,0 +1,89 @@
+function download(title, extension, type, data) {
+  const name = Array.from(title || '作文').slice(0, 48).join('').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_');
+  const link = document.createElement('a');
+  link.download = 'Swash-' + name + '.' + extension;
+  link.href = URL.createObjectURL(new Blob([data], { type }));
+  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+  link.click();
+}
+
+function markdown({ title, text }) {
+  const escape = value => value.replace(/[\\`*_[\]<>#~|&]/g, '\\$&');
+  const heading = title ? '# ' + escape(title) + '\n\n' : '';
+  const body = escape(text).replace(/([^\n])\n(?=[^\n])/g, '$1  \n');
+  download(title, 'md', 'text/markdown;charset=utf-8', heading + body);
+}
+
+function rtfText(text) {
+  // RTF uses a signed number and one fallback character per UTF-16 code unit.
+  return text.replace(/\r\n|[\\{}]|[^\x20-\x7e]/g, char => {
+    if (char === '\n' || char === '\r' || char === '\r\n') return '\\par\n';
+    if (char === '\t') return '\\tab ';
+    if ('\\{}'.includes(char)) return '\\' + char;
+    const code = char.charCodeAt(0);
+    return '\\u' + (code > 32767 ? code - 65536 : code) + '?';
+  });
+}
+
+function word({ title, text }) {
+  const header = '{\\rtf1\\ansi\\deff0\\uc1{\\fonttbl{\\f0 Microsoft YaHei;}}\\f0\\fs24 ';
+  const heading = title ? '{\\b\\fs32 ' + rtfText(title) + '}\\par\\par\n' : '';
+  download(title, 'rtf', 'application/rtf', header + heading + rtfText(text) + '}');
+}
+
+function add(parent, tag, text) {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  parent.append(node);
+  return node;
+}
+
+function report(content, { title, text, review }) {
+  add(content, 'h1', title ? title + ' · 批改报告' : '批改报告');
+  add(content, 'h2', '提交时的原稿');
+  add(content, 'p', review.original);
+  if (review.original !== text) {
+    add(content, 'h2', '当前稿');
+    add(content, 'p', text);
+  }
+  add(content, 'h2', '批改建议');
+  if (review.readOnly) add(content, 'p', '上次反馈仅供对照，当前稿尚未批改。');
+  if (!review.issues.length) add(content, 'p', '本次批改没有发现明显问题。');
+  review.issues.forEach((issue, i) => {
+    const item = add(content, 'article', '');
+    const label = issue.severity === 'error' ? '明确错误' : '可选表达';
+    const status = issue.handled || (review.readOnly ? '仅供对照' : '待处理');
+    add(item, 'h3', (i + 1) + '. ' + label + ' · ' + status);
+    add(item, 'p', issue.quote + ' → ' + issue.replacement);
+    add(item, 'p', issue.message);
+  });
+}
+
+function printEssay(doc, withReport) {
+  if (withReport && !doc.review) return;
+  document.querySelector('#exportOptions[open]')?.close();
+  document.querySelector('#printContent')?.remove();
+  const content = document.createElement('section');
+  content.id = 'printContent';
+  if (withReport) report(content, doc);
+  else {
+    if (doc.title) add(content, 'h1', doc.title);
+    add(content, 'p', doc.text);
+  }
+  document.body.append(content);
+  window.addEventListener('afterprint', () => content.remove(), { once: true });
+  window.print();
+}
+
+export function setupExport(getEssay) {
+  function bind(selector, action) {
+    document.querySelector(selector).addEventListener('click', () => {
+      const doc = getEssay();
+      if (doc) action(doc);
+    });
+  }
+  bind('#exportMarkdown', markdown);
+  bind('#exportWord', word);
+  bind('#printEssay', doc => printEssay(doc, false));
+  bind('#printReport', doc => printEssay(doc, true));
+}

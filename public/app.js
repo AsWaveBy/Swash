@@ -3,6 +3,10 @@ import { DAILY_CALLS, MAX_BYTES, MAX_ISSUES, MAX_WORDS, inputError, wordCount } 
 import { newEssay, newLibrary, essayTitle } from './essay.js';
 import { openLibrary } from './library.js';
 import { receiveReview, editText, decide, undo, canUndo } from './actions.js';
+import { levels, scenes } from './scenes.js';
+import { setupBackup } from './backup.js';
+import { setupPractice } from './practice.js';
+import { setupExport } from './export.js';
 
 const $ = selector => document.querySelector(selector);
 const editor = $('#editor');
@@ -69,6 +73,16 @@ const activeEssay = () => state.essays.find(doc => doc.id === state.activeId);
 const source = id => state.essays.find(doc => doc.id === id);
 const cardsFor = doc => state.cards.filter(card => card.essayId === doc.id);
 
+for (const [key, choices] of Object.entries({ scene: scenes, level: levels })) {
+  const select = $('#' + key);
+  for (const [value, label] of Object.entries(choices)) select.add(new Option(label, value));
+  select.addEventListener('change', () => {
+    current[key] = select.value;
+    library.save();
+    if (current.review || pending?.doc === current) notify('设置将在下次批改时生效');
+  });
+}
+
 let selection;
 editor.addEventListener('beforeinput', event => {
   selection = { start: editor.selectionStart, end: editor.selectionEnd, type: event.inputType };
@@ -101,6 +115,7 @@ function renderStats(submitting = false) {
   $('#counter').classList.toggle('error', Boolean(invalid));
   editor.setAttribute('aria-invalid', String(Boolean(invalid)));
   $('#copyDraft').disabled = !current.text;
+  $('#openExport').disabled = !current.text.trim() && !current.review;
   $('#clearDraft').disabled = !current.text && !current.review && !cardsFor(current).length;
   return code;
 }
@@ -308,6 +323,10 @@ function showDocument(next) {
   $('#documentType').lang = personal ? 'zh-CN' : 'en';
   $('#exampleButton').textContent = personal ? '试试示例' : '返回我的作文';
   $('#submission').hidden = !personal;
+  $('#preferences').hidden = !personal;
+  $('#scene').value = next.scene || 'general';
+  $('#level').value = next.level || 'intermediate';
+  $('#openExport').hidden = !personal;
   $('#learning').hidden = !personal;
   $('#clearDraft').hidden = !personal;
   $('#resetExample').hidden = personal;
@@ -425,6 +444,7 @@ function renderLibrary() {
 }
 
 $('#openLibrary').addEventListener('click', () => {
+  $('#backupStatus').textContent = '';
   renderLibrary();
   $('#library').showModal();
 });
@@ -439,6 +459,15 @@ $('#erase').addEventListener('click', () => {
   commitRemoval(newLibrary());
 });
 
+setupBackup({ library, notify, onImported: renderLibrary });
+const refreshPractice = setupPractice({ library, notify, renderCards });
+setupExport(() => current);
+$('#openExport').addEventListener('click', () => {
+  $('#exportWord').disabled = $('#exportMarkdown').disabled = $('#printEssay').disabled = !current.text.trim();
+  $('#printReport').disabled = !current.review;
+  $('#exportOptions').showModal();
+});
+
 function renderCards() {
   const count = state.cards.filter(card => !card.mastered).length;
   $('#cardSummary').textContent = state.cards.length
@@ -451,6 +480,8 @@ function renderCards() {
     origin.textContent = '来自「' + essayTitle(source(card.essayId)) + '」';
     const mastered = button(card.mastered ? '已掌握' : '标记已掌握', () => {
       card.mastered = !card.mastered;
+      delete card.stage;
+      delete card.dueAt;
       library.save();
       renderCards();
       $('#cards').children[i].querySelector('button').focus();
@@ -466,6 +497,7 @@ function renderCards() {
     item.querySelector('p').after(origin);
     return item;
   }));
+  refreshPractice();
 }
 
 $('#openCards').addEventListener('click', () => {
@@ -576,7 +608,7 @@ function readQuota(data) {
 }
 
 function canReview() {
-  return quota?.enabled && !quota.budgetResetAt && quota.remaining > 0 && quota.siteRemaining > 0
+  return navigator.onLine && quota?.enabled && !quota.budgetResetAt && quota.remaining > 0 && quota.siteRemaining > 0
     && Date.parse(quota.resetAt) > Date.now();
 }
 
@@ -585,7 +617,8 @@ function renderQuota() {
   clearTimeout(resetTimer);
   const allowed = canReview();
   let summary;
-  if (checking) summary = '正在查询今日额度…';
+  if (!navigator.onLine) summary = '离线中。可以继续写作和复习，联网后再批改。';
+  else if (checking) summary = '正在查询今日额度…';
   else if (pending) summary = '正在批改提交的版本…';
   else if (!quota) summary = '未能确认剩余额度，请刷新额度。';
   else if (!quota.enabled && !quota.budgetResetAt) summary = errors.paused;
@@ -615,7 +648,7 @@ function renderQuota() {
     site.textContent = `全站剩 ${quota.siteRemaining} / ${DAILY_CALLS} 次`;
     $('#quota').replaceChildren(browser, site);
   }
-  $('#refreshStatus').hidden = Boolean(allowed) || checking || Boolean(pending);
+  $('#refreshStatus').hidden = !navigator.onLine || Boolean(allowed) || checking || Boolean(pending);
   $('#reviewDraft').disabled = !allowed || checking || Boolean(pending);
   $('#reviewLabel').textContent = pending ? '批改中…' : '批改这篇';
 }
@@ -635,6 +668,7 @@ async function request(path, options, timeout) {
 
 async function refreshStatus() {
   if (checking || pending || current === example) return;
+  if (!navigator.onLine) return renderQuota();
   checking = true;
   renderQuota();
   try {
@@ -657,6 +691,8 @@ async function reviewDraft(event) {
   }
   const doc = current;
   const { text, version } = doc;
+  const scene = $('#scene').value;
+  const level = $('#level').value;
   const resetAt = quota.resetAt;
   pending = { doc };
   showCompletion();
@@ -664,7 +700,7 @@ async function reviewDraft(event) {
   renderReview();
   try {
     const { ok, data } = await request('/api/review', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text })
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, scene, level })
     }, 42000);
     const responseQuota = readQuota(data);
     // A review crossing midnight needs a fresh cookie before the next submission.
@@ -698,6 +734,11 @@ async function reviewDraft(event) {
 }
 
 $('#refreshStatus').addEventListener('click', refreshStatus);
+window.addEventListener('offline', () => {
+  quota = null;
+  renderQuota();
+});
+window.addEventListener('online', refreshStatus);
 $('#reviewDraft').addEventListener('click', reviewDraft);
 $('#wordLimit').textContent = MAX_WORDS;
 $('#counter').title = '每篇最多 ' + MAX_WORDS + ' 个英文单词，且不超过 ' + MAX_BYTES + ' 字节。';
@@ -705,3 +746,8 @@ $('#previewIssue').append(issueElement(example.review.issues[0], true));
 showDocument(new URL(location.href).searchParams.get('example') === '1' ? example : activeEssay());
 editor.disabled = false;
 refreshStatus();
+
+if ('serviceWorker' in navigator && window.isSecureContext) {
+  navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
+    .catch(() => notify('本次无法启用离线访问，联网使用不受影响。'));
+}

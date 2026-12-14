@@ -28,6 +28,10 @@ Most tools correct sentences one at a time or rewrite the whole text. Swash infe
 - The full app runs in a desktop browser through the local Python server, or as a Windows app in a WebView2 window.
 - The free online beta at https://swash.aswaveby.com/ is a two-column editor with Chinese feedback. The coach follows the editor on phones. Learners can open [a chemistry essay](https://swash.aswaveby.com/?example=1) without using quota or changing their personal drafts. The example has two built-in suggestions and can be reset.
 - 我的作文 lists essays by recent edits and reopens the last active essay. Each essay keeps the most recent successful review, its original text, suggested edits and progress. Writers can undo their last decision until another edit or reload, compare versions and save individual suggestions in 错题本 for practice. Clearing or deleting an essay removes its feedback and saved items. 清除全部学习数据 clears all essays and practice items without resetting usage limits.
+- In the web app, learners can choose the writing context and proficiency level per essay. Both choices guide the next manual review. Exam settings help with practice and do not produce scores.
+- Review cards let learners rewrite a passage before seeing the suggested edit and its explanation. Ratings schedule another attempt in ten minutes or after one, three and seven days. Mastered cards leave the queue. Practice answers are transient.
+- The web app exports and merges plain-text JSON backups. It preserves local progress for matching cards and keeps conflicting essay versions separately. Export individual drafts as Markdown or RTF, or print a draft or review report.
+- On supported browsers the installed service worker caches only the static web app. Writing, practice, import and export work offline after the first successful installation. Reconnecting refreshes the allowance without submitting an essay.
 
 ## Capabilities and Constraints
 

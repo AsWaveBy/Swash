@@ -1,0 +1,15 @@
+{
+  "name": "Swash · 英语写作教练",
+  "short_name": "Swash",
+  "lang": "zh-CN",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "theme_color": "#0067CE",
+  "background_color": "#EEF8FF",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

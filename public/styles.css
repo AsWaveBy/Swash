@@ -354,6 +354,47 @@ h1 {
   margin-top: 8px;
 }
 
+#preferences, #preferences label, .backup-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+#preferences {
+  gap: 4px 24px;
+  margin: -8px 0 12px;
+  color: var(--muted);
+}
+
+#preferences select {
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  padding: 0 4px;
+  height: 36px;
+  color: var(--ink);
+  background: var(--bg);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+#preferences select:hover {
+  border-color: var(--line-strong);
+}
+
+.backup-actions {
+  margin: 12px 0;
+}
+
+dialog h3 + p {
+  margin-top: 6px;
+}
+
+#exportOptions .backup-actions + h3, #library h3 {
+  margin-top: 24px;
+}
+
 .paper {
   border: 1px solid var(--line);
   border-radius: var(--radius-block);
@@ -388,6 +429,12 @@ h1 {
 .editor-wrap {
   position: relative;
   height: clamp(270px, 100vh - 410px, 680px);
+}
+
+@media (min-width: 861px) {
+  #preferences:not([hidden]) + .paper .editor-wrap {
+    height: clamp(270px, 100vh - 450px, 680px);
+  }
 }
 
 #editor, #editorMirror {
@@ -814,6 +861,25 @@ dialog p, .essay-row span {
 }
 
 @media (max-width: 560px) {
+  #preferences {
+    gap: 4px 12px;
+    margin: -4px 0 8px;
+    font-size: .8125rem;
+  }
+
+  #preferences label {
+    gap: 2px;
+  }
+
+  #preferences select {
+    height: 44px;
+    padding: 0;
+  }
+
+  #copyDraft svg {
+    display: none;
+  }
+
   button {
     min-height: 44px;
     padding-inline: 8px;
@@ -922,7 +988,7 @@ dialog p, .essay-row span {
 }
 
 @media (max-width: 374px) {
-  .beta, #copyDraft svg, #reviewDraft svg {
+  .beta, #reviewDraft svg {
     display: none;
   }
 
@@ -938,5 +1004,37 @@ dialog p, .essay-row span {
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none;
+  }
+}
+
+#printContent {
+  display: none;
+}
+
+@media print {
+  body:has(> #printContent) {
+    background: white;
+    color: black;
+  }
+
+  body:has(> #printContent) > :not(#printContent) {
+    display: none;
+  }
+
+  #printContent {
+    display: block;
+    overflow-wrap: anywhere;
+  }
+
+  #printContent h1, #printContent p {
+    white-space: pre-wrap;
+  }
+
+  #printContent h2, #printContent article {
+    margin-block: 1em .5em;
+  }
+
+  #printContent article {
+    break-inside: avoid;
   }
 }

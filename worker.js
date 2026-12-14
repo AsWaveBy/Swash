@@ -1,11 +1,12 @@
 import { DAILY_CALLS, MAX_BYTES, inputError } from './public/limits.js';
+import { validPreferences } from './public/scenes.js';
 import { workersAI } from './providers.js';
 import { review } from './review.js';
 
 const DAY = 86400000;
 const COOKIE = '__Host-swash';
 const HEADER = 'x-swash-browser';
-const BODY_LIMIT = MAX_BYTES * 2 + 64;
+const BODY_LIMIT = MAX_BYTES * 2 + 128;
 const nextDay = now => (Math.floor(now / DAY) + 1) * DAY;
 
 function json(data, status = 200) {
@@ -31,8 +32,9 @@ async function readDraft(request) {
       length += value.length;
     }
     const data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, length)));
-    if (!data || Object.keys(data).length !== 1 || typeof data.text !== 'string') return { code: 'invalid' };
-    return { text: data.text, code: inputError(data.text) };
+    if (!data || typeof data.text !== 'string' || !validPreferences(data)
+      || Object.keys(data).some(key => !['text', 'scene', 'level'].includes(key))) return { code: 'invalid' };
+    return { ...data, code: inputError(data.text) };
   } catch {
     return { code: 'invalid' };
   }
@@ -128,13 +130,13 @@ export class ReviewQuota {
   async fetch(request) {
     const id = request.headers.get(HEADER);
     if (request.method === 'GET') return json(snapshot(this.today(Date.now()), id));
-    const text = await request.json();
+    const draft = await request.json();
     const ticket = this.reserve(id);
     if (ticket.response) return ticket.response;
     await this.storage.setAlarm(ticket.reset);
     await this.storage.sync();
     if (Date.now() >= ticket.reset) return json({ code: 'unavailable' }, 503);
-    const result = await review(text, workersAI(this.env));
+    const result = await review(draft.text, workersAI(this.env), draft);
     return this.finish(id, ticket, result);
   }
 }
@@ -157,7 +159,7 @@ async function api(request, env, url) {
   const id = cookie ?? crypto.randomUUID();
   const quota = env.QUOTA.getByName('public-beta');
   const response = await quota.fetch('https://quota.internal/', {
-    method: request.method, headers: { [HEADER]: id }, body: JSON.stringify(draft.text)
+    method: request.method, headers: { [HEADER]: id }, body: status ? undefined : JSON.stringify(draft)
   });
   if (cookie || !response.ok) return response;
   const out = new Response(response.body, response);

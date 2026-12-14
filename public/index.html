@@ -7,7 +7,10 @@
     <meta name="theme-color" content="#0067CE" />
     <title>Swash · 英语写作教练</title>
     <link rel="icon" href="logo.svg" type="image/svg+xml" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="icon-192.png" />
     <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="practice.css" />
     <script type="module" src="app.js"></script>
   </head>
   <body>
@@ -39,6 +42,10 @@
           <span id="saveStatus"></span>
         </div>
         <p id="saveError" class="error" role="alert"></p>
+        <div id="preferences" hidden>
+          <label>写作场景<select id="scene"></select></label>
+          <label>英语水平<select id="level"></select></label>
+        </div>
         <div class="paper">
           <div class="editor-tools">
             <span id="counter"><strong id="wordCount">0</strong> / <span id="wordLimit"></span> 词</span>
@@ -46,6 +53,7 @@
               <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="3" /><path d="M15 5a2 2 0 0 0-2-2H6a3 3 0 0 0-3 3v7a2 2 0 0 0 2 2" /></svg>
               复制全文
             </button>
+            <button id="openExport" type="button" aria-haspopup="dialog" hidden>导出</button>
             <button id="clearDraft" type="button">清空草稿</button>
             <button id="resetExample" type="button" hidden>重置示例</button>
           </div>
@@ -72,7 +80,7 @@
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
             </button>
           </div>
-          <p id="privacy">点击批改才会把这篇全文发给 Cloudflare Workers AI。请勿提交敏感信息。<br />作文、反馈和错题只保存在此浏览器，共用设备的人也可能看到。可在「我的作文」中清除。</p>
+          <p id="privacy">点击批改才会把这篇全文、场景和水平发给 Cloudflare Workers AI。请勿提交敏感信息。<br />作文、反馈和错题保存在此浏览器，共用设备的人也可能看到。可在「我的作文」中备份或清除。</p>
         </div>
         <div id="exampleFooter" hidden>
           <p>这是本地示例，不发送正文，不占用额度。改动不会写入你的草稿。</p>
@@ -118,8 +126,32 @@
       </div>
       <button type="button" class="primary" id="newEssay">新建作文</button>
       <div id="essays"></div>
-      <p>仅保存在此浏览器。清除前，请先复制希望保留的内容。</p>
+      <h3>本机备份</h3>
+      <p>备份包含所有作文、批改记录和错题进度。换设备时可导入，不会覆盖已有作文。</p>
+      <div class="backup-actions">
+        <button type="button" id="exportLibrary" class="secondary">下载备份</button>
+        <button type="button" id="importLibrary">导入备份</button>
+        <input id="backupFile" type="file" accept=".json,application/json" hidden />
+      </div>
+      <p id="backupStatus" role="status"></p>
       <button type="button" id="erase" class="danger">清除全部学习数据</button>
+    </dialog>
+    <dialog id="exportOptions" aria-labelledby="exportTitle">
+      <div class="heading">
+        <h2 id="exportTitle">导出这篇作文</h2>
+        <button type="button" data-close>关闭</button>
+      </div>
+      <h3>下载当前稿</h3>
+      <div class="backup-actions">
+        <button type="button" class="secondary" id="exportWord">Word 兼容文档 (.rtf)</button>
+        <button type="button" class="secondary" id="exportMarkdown">Markdown (.md)</button>
+      </div>
+      <h3>打印或另存为 PDF</h3>
+      <p>在打印窗口中选择「另存为 PDF」。批改报告包含提交时的原稿和中文讲解。</p>
+      <div class="backup-actions">
+        <button type="button" class="secondary" id="printEssay">当前稿</button>
+        <button type="button" class="secondary" id="printReport">批改报告</button>
+      </div>
     </dialog>
     <dialog id="notebook" aria-labelledby="cardsTitle">
       <div class="heading">
@@ -127,7 +159,11 @@
         <button type="button" data-close>关闭</button>
       </div>
       <p id="cardSummary" role="status"></p>
-      <div id="cards"></div>
+      <div id="practice"></div>
+      <details id="savedCards">
+        <summary>查看全部收藏和讲解</summary>
+        <div id="cards"></div>
+      </details>
     </dialog>
     <dialog id="comparison" aria-labelledby="compareTitle">
       <div class="heading">
