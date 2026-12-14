@@ -9,12 +9,12 @@ web
 ## Users
 
 - English learners who draft letters, emails, school essays and short messages, and who want to understand each correction instead of having the whole text rewritten.
-- The current version is built for Chinese-speaking learners: explanations are in Chinese and the webmail handoff covers QQ Mail and 163 Mail. Supporting learners with other first languages is a possible future direction, not a current feature.
+- Swash started with Chinese-speaking learners. The public web editor supports English and Simplified Chinese for its interface and explanations. The local app retains Chinese review explanations and its existing webmail tools.
 - Hixz12 builds Swash for personal use first. Anyone may use it, adapt it or send pull requests.
 
 ## Product Purpose
 
-Swash reads the whole draft to infer what the writer means, then helps them say it in natural English. It combines word, phrase and sentence completion with contextual review, exact issue highlighting, Chinese explanations and one-click repairs that keep the writer's own voice. Success means the learner finishes a piece they can send and understands why each change was made.
+Swash reads the whole draft to infer what the writer means, then helps them say it in natural English. It combines word, phrase and sentence completion with contextual review, exact issue highlighting, explanations and one-click repairs that keep the writer's own voice. Success means the learner finishes a piece they can send and understands why each change was made.
 
 ## Positioning
 
@@ -26,7 +26,8 @@ Most tools correct sentences one at a time or rewrite the whole text. Swash infe
 - Formats: letter or email, school essay and message.
 - Finished letters move into QQ Mail, 163 Mail, Gmail or a custom webmail compose URL with recipient, subject and body.
 - The full app runs in a desktop browser through the local Python server, or as a Windows app in a WebView2 window.
-- The free online beta at https://swash.aswaveby.com/ is a two-column editor with Chinese feedback. The coach follows the editor on phones. The theme follows the system until the learner chooses one.
+- The free online beta at https://swash.aswaveby.com/ is a two-column editor. The coach follows the editor on phones. The theme follows the system until the learner chooses one.
+- The interface uses the browser language on first direct access (Chinese for zh locales, English otherwise). Links with `?lang=zh` or `?lang=en` set the interface for that visit. The globe switches the interface, and the Explanations selector independently controls the next review. The browser remembers explicit choices. Only the sample updates past explanations on the fly. Personal drafts and saved cards keep their original contents.
 - Learners can edit [a chemistry essay](https://swash.aswaveby.com/?example=1) or [practice the same rule](https://swash.aswaveby.com/?example=1&practice=1) on a fresh sentence. Both work locally without using quota. Leaving the exercise discards the answer and returns the learner to their own writing.
 - 每日挑战 offers three writing prompts with suggested lengths, one per level, based on the device's local date. Starting a challenge creates a new essay with the prompt as its title and keeps the learner's writing settings.
 - 我的作文 lists essays by recent edits and reopens the last active essay. Each essay keeps the most recent successful review, its original text, suggested edits and progress. Writers can undo their last decision until another edit or reload, compare versions and save individual suggestions in 错题本 for practice. Clearing or deleting an essay removes its feedback and saved items. 清除全部学习数据 clears all essays and practice items without resetting usage limits.
@@ -41,7 +42,7 @@ Most tools correct sentences one at a time or rewrite the whole text. Swash infe
 
 - Features match the original project, except that switching format or starting a new draft never silently replaces the learner's own text, and Writing flow reports the latest review result: local word completion; model-powered phrase and sentence completion; whole-draft intent inference; automatic and manual review; exact highlighting with Chinese explanations and one-click replacement; polish, translate, explain and simplify; bilingual chat; drafts and a Finished archive; webmail handoff.
 - The local app has no bundled model or shared API key. Without a key it still opens and offers local word completion, drafts and email handoff. The beta quota never covers local use.
-- The online beta is free and offers manual review only, with no online completion, polish or chat. Each review sends the whole essay once, with no automatic retries, to Cloudflare Workers AI (`@cf/openai/gpt-oss-20b`) through a dedicated AI Gateway with logging and caching off. Limits: 500 English words and 6,000 UTF-8 bytes per essay, up to 5 suggestions, 1 successful review per browser per UTC day, at most 50 model calls per day sitewide including failures, and a sitewide monthly spend cap. Whichever runs out first pauses reviews until 00:00 UTC on the next day or month. Failed, truncated or unlocatable results never count as a clean review and do not use the browser's review.
+- The online beta is free and offers manual review only, with no online completion, polish or chat. Each review sends the whole essay, context, proficiency level and explanation language once, with no automatic retries, to Cloudflare Workers AI (`@cf/openai/gpt-oss-20b`) through a dedicated AI Gateway with logging and caching off. Limits: 500 English words and 6,000 UTF-8 bytes per essay, up to 5 suggestions, 1 successful review per browser per UTC day, at most 50 model calls per day sitewide including failures, and a sitewide monthly spend cap. Whichever runs out first pauses reviews until 00:00 UTC on the next day or month. The interface shows reset times in the device’s time zone. Failed, truncated or unlocatable results never count as a clean review and do not use the browser's review.
 - Drafts, feedback and saved suggestions live in the current browser profile. People sharing that profile can see them. If the browser cannot safely save or another tab has changed the library, copy your writing before leaving. The beta uses a first-party cookie and anonymous daily counters. No essays or feedback are stored or logged on the server.
 - The local app uses the selected API for all model functions. Chat Completions streams phrase and sentence completion. Responses returns the full result. A successful connection check only confirms a reply from the review model. See the [configuration guide](README.md#run).
 - The Windows app stores the API key with Windows DPAPI under `%APPDATA%\Swash\config.json`.

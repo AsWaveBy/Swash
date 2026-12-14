@@ -1,4 +1,5 @@
-import { classify } from './categories.js';
+import { categoryLabel, classify } from './categories.js?v=1.4';
+import { t } from './i18n.js';
 import { wordCount } from './limits.js';
 import { cardStatus } from './schedule.js';
 import { button, element } from './ui.js';
@@ -42,41 +43,48 @@ export function openReport({ state, onPractice, onExample }) {
   const report = element('dialog');
   report.id = 'report';
   const heading = element('div', '', 'heading');
-  const title = element('h2', '学习报告');
+  const title = element('h2', t('学习报告', 'Learning report'));
   title.id = 'reportTitle';
   report.setAttribute('aria-labelledby', title.id);
-  heading.append(title, button('关闭', () => report.close()));
+  heading.append(title, button(t('关闭', 'Close'), () => report.close()));
   report.append(heading);
 
   const { essays, words, due, scheduled, mastered, optional, errors, repeated } = summarize(state);
   const total = state.cards.length;
   report.append(
-    element('h3', `本机作文 · ${essays} 篇，${words} 词`),
-    element('p', '只统计此浏览器中正文非空的作文。词数按当前稿中的英文单词计算。'),
-    element('h3', `错题本 · ${total} 条收藏`),
-    element('p', `已到期 ${due} 条 · 已安排 ${scheduled} 条 · 已掌握 ${mastered} 条`)
+    element('h3', t(`本机作文 · ${essays} 篇，${words} 词`,
+      `${essays} ${essays === 1 ? 'essay' : 'essays'} · ${words} ${words === 1 ? 'word' : 'words'}`)),
+    element('p', t('只统计此浏览器中正文非空的作文。词数按当前稿中的英文单词计算。',
+      'Counts nonempty essays in this browser and English words in your current drafts.')),
+    element('h3', t(`错题本 · ${total} 条收藏`, `Practice · ${total} saved ${total === 1 ? 'card' : 'cards'}`)),
+    element('p', t(`已到期 ${due} 条 · 已安排 ${scheduled} 条 · 已掌握 ${mastered} 条`,
+      `${due} due · ${scheduled} scheduled · ${mastered} mastered`))
   );
 
   if (total) {
-    const label = due ? '去复习' : scheduled ? '提前复习' : '查看错题本';
+    const label = due ? t('去复习', 'Practice now') : scheduled ? t('提前复习', 'Practice early') : t('查看错题本', 'View cards');
     report.append(button(label, () => report.close('practice'), 'primary'));
-    report.append(element('h3', `已收藏的明确错误 · ${total - optional} 条`));
+    report.append(element('h3', t(`已收藏的明确错误 · ${total - optional} 条`, `Saved errors · ${total - optional}`)));
     if (errors.length) {
       const breakdown = element('ul');
       for (const [name, count] of errors) {
-        const row = element('li', name);
-        row.append(element('strong', count + ' 条'));
+        const row = element('li', categoryLabel(name));
+        row.append(element('strong', t(count + ' 条', String(count))));
         breakdown.append(row);
       }
       report.append(breakdown);
       if (repeated) {
-        report.append(element('p', `多篇作文都提到了「${repeated}」，复习时可以多留意。`, 'report-hint'));
+        report.append(element('p', t(`多篇作文都提到了「${repeated}」，复习时可以多留意。`,
+          `Several essays mention ${categoryLabel(repeated)}. Look out for it as you practice.`), 'report-hint'));
       }
     }
-    report.append(element('p', `按中文讲解粗分，每条收藏只计一次。另有 ${optional} 条可选表达，不计入错误。`));
+    const excluded = optional === 1 ? '1 optional edit' : `${optional} optional edits`;
+    report.append(element('p', t(`按讲解粗分，每条收藏只计一次。另有 ${optional} 条可选表达，不计入错误。`,
+      `Categories are estimated from the explanations. Each card counts once. The error count excludes ${excluded}.`)));
   } else {
-    report.append(element('p', '批改后，点建议旁的「收藏」就能开始复习。也可以先用范文练一句，不占批改额度。'));
-    report.append(button('试试范文', () => report.close('example'), 'primary'));
+    report.append(element('p', t('批改后，点建议旁的「收藏」就能开始复习。也可以先用范文练一句，不占批改额度。',
+      'Select Save next to a suggestion to practice it here. Try the sample without using your daily review.')));
+    report.append(button(t('试试范文', 'Try the sample'), () => report.close('example'), 'primary'));
   }
 
   report.addEventListener('close', () => {

@@ -1,10 +1,22 @@
-import { newEssay, newLibrary, validLibrary } from './essay.js';
+import { newEssay, newLibrary, validLibrary } from './essay.js?v=1.4';
+import { t } from './i18n.js';
 
 const key = 'swash-library';
 const draftKey = 'swash-draft';
-const conflict = '其他页面已更改本机作文。本页不会覆盖它，请先复制需要的内容，再刷新页面。';
-const unreadable = '无法读取本机学习数据。为保护原稿，本页不会保存，请先复制需要的内容。如需清除，请在浏览器设置中清除此网站的数据。';
-const unavailable = '浏览器无法保存这次更改。请在离开前复制需要的内容。';
+const messages = {
+  conflict: ['其他页面已更改本机作文。本页不会覆盖它，请先复制需要的内容，再刷新页面。',
+    'Another tab changed your essays. This tab will not overwrite them. Copy any writing you want to keep, then reload.'],
+  unreadable: ['无法读取本机学习数据。为保护原稿，本页不会保存，请先复制需要的内容。如需清除，请在浏览器设置中清除此网站的数据。',
+    'Could not read your local data. Saving is off to protect your drafts. Copy any writing you want to keep. To erase this data, clear site data in your browser settings.'],
+  unavailable: ['浏览器无法保存这次更改。请在离开前复制需要的内容。',
+    'Your browser could not save this change. Copy any writing you want to keep before leaving.'],
+  changed: ['学习数据已有更新，请重新确认要删除的内容。',
+    'Your data changed. Check what you want to delete and confirm again.'],
+  deletion: ['未能确认删除结果。请先复制需要的内容，再刷新核对。',
+    'Could not confirm the deletion. Copy any writing you want to keep, then reload to check.'],
+  unsafe: ['浏览器无法安全保存本机作文。请在离开前复制需要的内容。',
+    'Your browser cannot safely save essays here. Copy any writing you want to keep before leaving.']
+};
 
 function readDraft(raw) {
   const draft = JSON.parse(raw);
@@ -27,8 +39,14 @@ export async function openLibrary(onStatus) {
   let stored, draft, digest;
   let legacy = null;
   let blocked = '';
+  let status = '';
   let dirty = false;
   let editSpan;
+
+  function report(code) {
+    status = code;
+    onStatus(code ? t(...messages[code]) : '');
+  }
 
   function warn(event) {
     event.preventDefault();
@@ -37,8 +55,8 @@ export async function openLibrary(onStatus) {
 
   function current() {
     if (!blocked && (localStorage.getItem(key) !== stored || localStorage.getItem(draftKey) !== draft)) {
-      blocked = conflict;
-      onStatus(blocked);
+      blocked = 'conflict';
+      report(blocked);
     }
     return !blocked;
   }
@@ -91,7 +109,7 @@ export async function openLibrary(onStatus) {
     if (next !== state) Object.assign(state, next);
     dirty = false;
     window.removeEventListener('beforeunload', warn);
-    onStatus('');
+    report('');
     return true;
   }
 
@@ -109,7 +127,7 @@ export async function openLibrary(onStatus) {
       // include newer keystrokes, so skip it if a previous one saved them all.
       return await navigator.locks.request(key, () => {
         if (next && JSON.stringify(state) !== before) {
-          onStatus('学习数据已有更新，请重新确认要删除的内容。');
+          report('changed');
           return false;
         }
         return (!next && !dirty) || commit(next);
@@ -117,8 +135,8 @@ export async function openLibrary(onStatus) {
     } catch {
       // A destructive operation may have reached the first verified write.
       // Never autosave the old in-memory copy over that recovery marker.
-      if (next) blocked = '未能确认删除结果。请先复制需要的内容，再刷新核对。';
-      onStatus(blocked || unavailable);
+      if (next) blocked = 'deletion';
+      report(blocked || 'unavailable');
       return false;
     }
   }
@@ -183,23 +201,23 @@ export async function openLibrary(onStatus) {
       legacy = { id: doc.id, raw: draft };
     }
     if (!blocked) {
-      try { commit(); } catch { onStatus(unavailable); }
+      try { commit(); } catch { report('unavailable'); }
     }
   }
 
   try {
     if (navigator.locks) await navigator.locks.request(key, restore);
     else {
-      blocked = '浏览器无法安全保存本机作文。请在离开前复制需要的内容。';
+      blocked = 'unsafe';
       await restore();
     }
   } catch (error) {
-    blocked = error?.name === 'SecurityError' ? unavailable : unreadable;
+    blocked = error?.name === 'SecurityError' ? 'unavailable' : 'unreadable';
   }
-  if (blocked) onStatus(blocked);
+  if (blocked) report(blocked);
 
   function check() {
-    try { current(); } catch { onStatus(unavailable); }
+    try { current(); } catch { report('unavailable'); }
   }
   window.addEventListener('storage', event => {
     if (event.key === key || event.key === draftKey || event.key === null) check();
@@ -209,5 +227,5 @@ export async function openLibrary(onStatus) {
     if (!document.hidden) check();
     else if (dirty && !blocked) save();
   });
-  return { state, save, saveEdit: doc => save(undefined, doc), append };
+  return { state, save, saveEdit: doc => save(undefined, doc), append, refreshStatus: () => report(status) };
 }

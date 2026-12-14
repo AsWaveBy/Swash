@@ -1,0 +1,103 @@
+import { levels, scenes } from './scenes.js';
+
+let ui = 'zh';
+let teaching = 'zh';
+const valid = value => value === 'en' || value === 'zh';
+export const t = (zh, en) => ui === 'en' ? en : zh;
+export const explain = (zh, en) => teaching === 'en' ? en : zh;
+export const locale = () => t('zh-CN', 'en');
+export const explanationLanguage = () => teaching;
+export const levelLabel = key => t(levels[key], {
+  beginner: 'Beginner', intermediate: 'Intermediate', advanced: 'Advanced'
+}[key]);
+export const sceneLabel = key => t(scenes[key], {
+  general: 'General English', cet4: 'CET-4', cet6: 'CET-6', ielts: 'IELTS writing',
+  academic: 'Academic writing', business: 'Business email', daily: 'Conversation'
+}[key]);
+
+// Keep the original decision values in the library so old backups still merge.
+export function handledLabel(value) {
+  return t(value, { '已采纳': 'Accepted', '已跳过': 'Skipped', '原文已改': 'Edited' }[value] ?? value);
+}
+
+function read(key) {
+  try {
+    const value = localStorage.getItem(key);
+    if (valid(value)) return value;
+  } catch { /* Storage is optional for display preferences. */ }
+}
+
+function write(key, value) {
+  try { localStorage.setItem(key, value); } catch { /* This tab only. */ }
+}
+
+export function setExplanation(language) {
+  if (!valid(language)) return;
+  teaching = language;
+  write('swash-explanation', teaching);
+}
+
+// Only translate marked, static text. Never walk the user's writing or saved feedback.
+const original = new WeakMap();
+let retry = false;
+async function setInterface(language) {
+  let english;
+  if (language === 'en') {
+    try {
+      english = (await import(retry ? './en.js?v=1.4&retry=' + Date.now() : './en.js')).default;
+    } catch {
+      retry = true;
+      return false;
+    }
+  }
+  ui = language;
+  document.documentElement.lang = locale();
+  for (const root of [document, document.querySelector('#issueTemplate').content]) {
+    for (const node of root.querySelectorAll('[data-copy]')) {
+      if (!original.has(node)) original.set(node, node.textContent);
+      node.textContent = english?.[node.dataset.copy] ?? original.get(node);
+    }
+  }
+  for (const link of document.querySelectorAll('footer a')) {
+    link.href = 'https://aswaveby.com/' + t('zh/', '') + link.dataset.path;
+  }
+  document.title = t('Swash · 英语写作教练', 'Swash · English writing coach');
+  document.querySelector('meta[name="description"]').content = t(
+    '用 Swash 练习英语写作。粘贴英文短文，选择中文或英文讲解，逐条决定怎么改。免费公测，无需注册。',
+    'Practice writing in English with Swash. Get explanations in English or Chinese and choose which edits to make. Free beta, no signup.'
+  );
+  document.querySelector('#learning').setAttribute('aria-label', t('本机学习', 'Learning tools'));
+  const editor = document.querySelector('#editor');
+  editor.setAttribute('aria-label', t('英语作文正文', 'Essay text'));
+  editor.placeholder = t('在这里写作，或粘贴一篇英语短文…', 'Write or paste your English draft here…');
+  const theme = document.querySelector('#themeButton');
+  theme.setAttribute('aria-label', t('深色模式', 'Dark mode'));
+  theme.title = t('切换明暗模式', 'Toggle dark mode');
+  const toggle = document.querySelector('#languageButton');
+  toggle.querySelector('span').textContent = t('English', '中文');
+  toggle.lang = t('en', 'zh-CN');
+  toggle.title = t('Switch to English', '切换到中文');
+  return true;
+}
+
+export async function initLanguages() {
+  const requested = new URL(location.href).searchParams.get('lang');
+  const browser = /^zh(?:-|$)/i.test(navigator.language) ? 'zh' : 'en';
+  const initial = valid(requested) ? requested : read('swash-ui') ?? browser;
+  const ready = await setInterface(initial);
+  if (!ready) await setInterface('zh');
+  teaching = read('swash-explanation') ?? ui;
+  return ready;
+}
+
+export async function switchInterface() {
+  if (!await setInterface(t('en', 'zh'))) return false;
+  write('swash-ui', ui);
+  write('swash-explanation', teaching);
+  const url = new URL(location.href);
+  if (url.searchParams.has('lang')) {
+    url.searchParams.delete('lang');
+    history.replaceState(null, '', url);
+  }
+  return true;
+}

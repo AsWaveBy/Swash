@@ -1,10 +1,16 @@
 import { getWordSuggestion } from './completion.js';
 import { DAILY_CALLS, MAX_BYTES, MAX_ISSUES, MAX_WORDS, inputError, wordCount } from './limits.js';
-import { newEssay, newLibrary, essayTitle } from './essay.js';
-import { openLibrary } from './library.js?v=1.3';
-import { receiveReview, editText, decide, undo, canUndo } from './actions.js';
+import { newEssay, newLibrary, essayTitle } from './essay.js?v=1.4';
+import { openLibrary } from './library.js?v=1.4';
+import { receiveReview, editText, decide, undo, canUndo } from './actions.js?v=1.4';
 import { levels, scenes } from './scenes.js';
 import { cardStatus } from './schedule.js';
+import {
+  t, explain, locale, initLanguages, switchInterface, setExplanation, explanationLanguage,
+  sceneLabel, levelLabel, handledLabel
+} from './i18n.js';
+
+const languageReady = await initLanguages();
 
 const $ = selector => document.querySelector(selector);
 const editor = $('#editor');
@@ -13,10 +19,14 @@ const preview = {
   severity: 'error',
   quote: "I didn't wrote down the time.",
   replacement: "I didn't write down the time.",
-  message: "助动词“didn't”后应使用动词原形“write”。"
+  get message() {
+    return explain("助动词“didn't”后应使用动词原形“write”。", 'After “didn’t”, use the base form “write”.');
+  }
 };
 
 let example;
+let exampleReason;
+let refreshTrial;
 let current;
 let pending;
 let saveError = '';
@@ -33,8 +43,8 @@ function notify(message) {
 function renderSaveStatus() {
   const personal = current !== example;
   $('#saveError').textContent = personal ? saveError : '';
-  $('#saveStatus').textContent = !personal ? '本地示例' : saveError ? '未保存'
-    : current?.text ? '已保存在此浏览器' : '仅在此浏览器保存';
+  $('#saveStatus').textContent = !personal ? t('本地示例', 'Local sample') : saveError ? t('未保存', 'Not saved')
+    : current?.text ? t('已保存在此浏览器', 'Saved in this browser') : t('仅在此浏览器保存', 'Saved here only');
 }
 
 const library = await openLibrary(message => {
@@ -53,7 +63,7 @@ function loadStyle(name) {
   if (!styles.has(name)) {
     const link = document.createElement('link');
     link.rel = 'stylesheet';
-    link.href = name + '.css?v=1.3';
+    link.href = name + '.css?v=1.4';
     styles.set(name, new Promise((resolve, reject) => {
       link.onload = () => resolve();
       link.onerror = () => {
@@ -70,8 +80,8 @@ function loadStyle(name) {
 function load(name) {
   if (!modules.get(name)) {
     // Retry a failed request with a fresh URL, then reuse the successful module.
-    const retry = modules.has(name) ? '?retry=' + Date.now() : '';
-    modules.set(name, import('./' + name + '.js' + retry).catch(error => {
+    const retry = modules.has(name) ? '&retry=' + Date.now() : '';
+    modules.set(name, import('./' + name + '.js?v=1.4' + retry).catch(error => {
       modules.set(name, null);
       throw error;
     }));
@@ -85,7 +95,7 @@ async function openFeature(name, show, style) {
     const [feature] = await Promise.all([load(name), style && loadStyle(style)]);
     if (request === intent && !document.querySelector('dialog[open]')) show(feature);
   } catch {
-    if (request === intent) notify('暂时无法打开，请检查网络后重试。仍可继续写作。');
+    if (request === intent) notify(t('暂时无法打开，请检查网络后重试。仍可继续写作。', 'Check your connection and try again. You can keep writing.'));
   }
 }
 
@@ -104,8 +114,8 @@ function updateCount() {
   }
   const count = $('#dueCount');
   count.textContent = due;
-  count.setAttribute('aria-label', '现在可练 ' + due + ' 条');
-  $('#openCards').title = '现在可练 ' + due + ' 条';
+  count.setAttribute('aria-label', t('现在可练 ' + due + ' 条', `${due} due for practice`));
+  $('#openCards').title = count.getAttribute('aria-label');
   if (Number.isFinite(next)) dueTimer = setTimeout(refreshDue, Math.min(next - now + 30, 86400000));
 }
 
@@ -124,11 +134,11 @@ const cardsFor = doc => state.cards.filter(card => card.essayId === doc.id);
 
 for (const [key, choices] of Object.entries({ scene: scenes, level: levels })) {
   const select = $('#' + key);
-  for (const [value, label] of Object.entries(choices)) select.add(new Option(label, value));
+  for (const value of Object.keys(choices)) select.add(new Option('', value));
   select.addEventListener('change', () => {
     current[key] = select.value;
     library.save();
-    if (current.review || pending?.doc === current) notify('设置将在下次批改时生效');
+    if (current.review || pending?.doc === current) notify(t('设置将在下次批改时生效', 'Changes apply to your next review.'));
   });
 }
 
@@ -160,7 +170,7 @@ function renderStats(submitting = false) {
   $('#wordCount').textContent = count;
   const code = inputError(current.text);
   const invalid = code && (code !== 'empty' || submitting || current.text.trim());
-  $('#inputError').textContent = invalid ? errors[code] : '';
+  $('#inputError').textContent = invalid ? errorText(code) : '';
   $('#counter').classList.toggle('error', Boolean(invalid));
   editor.setAttribute('aria-invalid', String(Boolean(invalid)));
   $('#copyDraft').disabled = !current.text;
@@ -228,16 +238,28 @@ editor.addEventListener('keydown', event => {
 });
 $('#suggestionBar').addEventListener('click', acceptCompletion);
 
-const severityLabels = { error: '明确错误', suggestion: '可选表达' };
+function severityLabel(severity) {
+  return severity === 'error' ? t('明确错误', 'Error') : t('可选表达', 'Optional edit');
+}
+
+// Sample wording can switch instantly. Preserve saved explanations and undo snapshots.
+function reasonFor(issue) {
+  if (current === example && example && example.review.issues.includes(issue)) {
+    return issue.severity === 'error' ? preview.message : exampleReason();
+  }
+  return issue.message;
+}
 
 function feedbackElement(issue) {
   const item = $('#issueTemplate').content.firstElementChild.cloneNode(true);
   item.classList.add(issue.severity);
-  item.querySelector('h3').textContent = severityLabels[issue.severity]
-    + (issue.handled ? ' · ' + issue.handled : '');
+  item.querySelector('h3').textContent = severityLabel(issue.severity)
+    + (issue.handled ? ' · ' + handledLabel(issue.handled) : '');
   item.querySelector('del').textContent = issue.quote;
   item.querySelector('ins').textContent = issue.replacement;
-  item.querySelector('p').textContent = issue.message;
+  const reason = item.querySelector('p');
+  reason.textContent = reasonFor(issue);
+  reason.lang = /\p{Script=Han}/u.test(reason.textContent) ? 'zh-CN' : 'en';
   return item;
 }
 
@@ -253,9 +275,9 @@ function issueElement(issue, preview = false) {
   else {
     const label = () => {
       const saved = Boolean(savedCard(issue));
-      bookmark.textContent = saved ? '已收藏' : '收藏';
+      bookmark.textContent = saved ? t('已收藏', 'Saved') : t('收藏', 'Save');
       bookmark.setAttribute('aria-pressed', String(saved));
-      bookmark.title = saved ? '从错题本移除' : '收藏到错题本';
+      bookmark.title = saved ? t('从错题本移除', 'Remove from Practice') : t('收藏到错题本', 'Save for practice');
     };
     label();
     bookmark.addEventListener('click', () => {
@@ -271,14 +293,14 @@ function issueElement(issue, preview = false) {
       library.save();
       label();
       updateCount();
-      notify(previous ? '已从错题本移除' : '已加入错题本');
+      notify(previous ? t('已从错题本移除', 'Removed from Practice') : t('已加入错题本', 'Saved for practice'));
     });
   }
   if (!preview && current !== example) {
     const feedback = document.createElement('button');
     feedback.type = 'button';
     feedback.className = 'flag-issue';
-    feedback.textContent = '这条建议有问题？';
+    feedback.textContent = t('这条建议有问题？', 'Report a problem');
     feedback.setAttribute('aria-haspopup', 'dialog');
     feedback.addEventListener('click', () => openFeature('feedback', m => m.openFeedback(), 'feedback'));
     item.append(feedback);
@@ -297,7 +319,7 @@ function handleIssue(issue, action) {
   const index = current.review.issues.filter(item => !item.handled).indexOf(issue);
   if (index < 0 || editor.value !== current.text
     || editor.value.slice(issue.start, issue.end) !== issue.quote) {
-    notify('原文已变动，请手动核对。');
+    notify(t('原文已变动，请手动核对。', 'The text has changed. Check the original.'));
     return;
   }
   showCompletion();
@@ -308,7 +330,7 @@ function handleIssue(issue, action) {
     editor.scrollTop = mark.offsetTop - editor.clientHeight / 3;
     return;
   }
-  if (!decide(current, issue, action)) return notify('原文已变动，请手动核对。');
+  if (!decide(current, issue, action)) return notify(t('原文已变动，请手动核对。', 'The text has changed. Check the original.'));
   syncEditor();
   const remaining = document.querySelectorAll('#issueList .issue-apply');
   const next = remaining[index] || remaining[index - 1];
@@ -318,7 +340,7 @@ function handleIssue(issue, action) {
     status.classList.remove('accepted');
     requestAnimationFrame(() => status.classList.add('accepted'));
   }
-  notify(action === 'apply' ? '已采纳' : '已跳过');
+  notify(action === 'apply' ? t('已采纳', 'Accepted') : t('已跳过', 'Skipped'));
 }
 
 function syncEditor() {
@@ -333,29 +355,33 @@ function syncEditor() {
 }
 
 $('#undo').addEventListener('click', () => {
-  if (editor.value !== current.text || !undo(current)) return notify('正文有变化，无法撤销。');
+  if (editor.value !== current.text || !undo(current)) return notify(t('正文有变化，无法撤销。', 'The text has changed. Undo is unavailable.'));
   syncEditor();
   goToReview();
-  notify('已撤销上一步');
+  notify(t('已撤销上一步', 'Last action undone'));
 });
 
 function reviewStatus(doc) {
   const { review, note } = doc;
-  if (pending?.doc === doc && !pending.discarded) return '正在批改提交的版本…';
-  if (note) return note + (review ? ' 下面保留上次成功的反馈。' : '');
-  if (!review) return '尚未批改。提交后会在原文标出最多 ' + MAX_ISSUES + ' 处，并用中文解释修改理由。';
-  if (review.readOnly) return '提交后正文有改动。当前稿尚未批改，上次反馈仅供对照。';
+  if (pending?.doc === doc && !pending.discarded) return t('正在批改提交的版本…', 'Reviewing your submitted draft…');
+  if (note) return displayNote(note) + (review ? t(' 下面保留上次成功的反馈。', ' Your last review is still shown below.') : '');
+  if (!review) return t(
+    `提交后会在原文标出最多 ${MAX_ISSUES} 处，并用${explain('中文', '英文')}解释修改理由。`,
+    `Request a review to see up to ${MAX_ISSUES} suggestions in your draft, with explanations in ${explain('Chinese', 'English')}.`
+  );
+  if (review.readOnly) return t('提交后正文有改动。当前稿尚未批改，上次反馈仅供对照。', 'You edited this draft after submitting it. These suggestions apply to the previous version.');
   const count = review.issues.filter(issue => !issue.handled).length;
   if (count) {
     const errors = review.issues.filter(issue => !issue.handled && issue.severity === 'error').length;
     const parts = [];
-    if (errors) parts.push(errors + ' 处明确错误');
-    if (count > errors) parts.push((count - errors) + ' 处可选表达');
-    return parts.join('，') + '。逐条看看怎么改。';
+    const optional = count - errors;
+    if (errors) parts.push(t(errors + ' 处明确错误', `${errors} error${errors === 1 ? '' : 's'}`));
+    if (optional) parts.push(t(optional + ' 处可选表达', `${optional} optional edit${optional === 1 ? '' : 's'}`));
+    return parts.join(t('，', ' and ')) + t('。逐条看看怎么改。', '. Choose which edits to make.');
   }
-  if (doc === example) return '两处建议都看完了。试试把刚学的规则用在新句子里。';
-  return review.issues.length ? '已处理 ' + review.issues.length + ' 处建议。对照原稿，再复制全文。'
-    : '本次批改没有发现明显问题。';
+  if (doc === example) return t('两处建议都看完了。试试把刚学的规则用在新句子里。', 'You’ve reviewed both suggestions. Try using the same rule in a new sentence.');
+  return review.issues.length ? t('已处理 ' + review.issues.length + ' 处建议。对照原稿，再复制全文。', 'All done. Compare your draft with the original, then copy the text.')
+    : t('本次批改没有发现明显问题。', 'No obvious issues found.');
 }
 
 let renderedIssues;
@@ -380,7 +406,7 @@ function renderReview(typing = false) {
   $('#issueList').replaceChildren(...open.map(issue => issueElement(issue)));
   $('#processedList').replaceChildren(...handled.map(issue => issueElement(issue)));
   $('#processed').hidden = !handled.length;
-  $('#processedLabel').textContent = '已处理 ' + handled.length + ' 处';
+  $('#processedLabel').textContent = t('已处理 ' + handled.length + ' 处', `Reviewed (${handled.length})`);
   $('#copyReview').hidden = !issues.length;
   $('#compare').hidden = !review;
   $('#preview').hidden = Boolean(review || pending?.doc === current);
@@ -405,10 +431,10 @@ function showDocument(next) {
   editor.value = next.text;
   editor.setSelectionRange(0, 0);
   editor.scrollTop = 0;
-  $('#documentType').lang = personal ? 'zh-CN' : 'en';
-  $('#exampleButton').textContent = personal ? '试试示例' : '返回我的作文';
+  renderDocumentLabels();
   $('#submission').hidden = !personal;
-  $('#preferences').hidden = !personal;
+  $('#scene').parentElement.hidden = !personal;
+  $('#level').parentElement.hidden = !personal;
   $('#scene').value = next.scene || 'general';
   $('#level').value = next.level || 'intermediate';
   $('#openExport').hidden = !personal;
@@ -416,13 +442,19 @@ function showDocument(next) {
   $('#clearDraft').hidden = !personal;
   $('#resetExample').hidden = personal;
   $('#exampleFooter').hidden = personal;
-  $('#returnDraft').textContent = activeEssay().text.trim() ? '继续我的草稿' : '写自己的作文';
   $('#processed').open = false;
   renderSaveStatus();
   renderDraft();
 }
 
+function renderDocumentLabels() {
+  $('#documentType').lang = current !== example ? locale() : 'en';
+  $('#exampleButton').textContent = current !== example ? t('试试示例', 'Try sample') : t('返回我的作文', 'My draft');
+  $('#returnDraft').textContent = activeEssay().text.trim() ? t('继续我的草稿', 'Continue my draft') : t('写自己的作文', 'Write my own essay');
+}
+
 function clearTrial() {
+  refreshTrial = undefined;
   $('#trial').replaceChildren();
   $('#trial').hidden = true;
 }
@@ -438,7 +470,7 @@ function startTrial() {
   openFeature('trial', ({ showTrial }) => {
     $('#toast').textContent = '';
     $('#exampleNext').hidden = true;
-    showTrial({
+    refreshTrial = showTrial({
       root: $('#trial'), onReturn: returnToDraft, onReset: resetExample,
       returnLabel: $('#returnDraft').textContent
     });
@@ -446,7 +478,9 @@ function startTrial() {
 }
 
 function openExample(practice = false, reset = false) {
-  return openFeature('example', ({ newExample }) => {
+  return openFeature('example', feature => {
+    const { newExample } = feature;
+    exampleReason = feature.exampleReason;
     if (!example || reset) example = newExample(preview);
     if (practice) {
       const [error, suggestion] = example.review.issues;
@@ -494,7 +528,7 @@ async function commitRemoval(next) {
   document.body.inert = false;
   $('#library').close();
   if (!saved) {
-    window.alert(saveError || '未能确认删除结果，请先复制需要的内容，再刷新核对。');
+    window.alert(saveError || t('未能确认删除结果，请先复制需要的内容，再刷新核对。', 'Could not confirm deletion. Copy any writing you want to keep before reloading.'));
     return;
   }
   updateCount();
@@ -504,9 +538,11 @@ async function commitRemoval(next) {
 
 function removeEssay(doc, clear) {
   const count = cardsFor(doc).length;
-  const verb = clear ? '清空' : '删除';
-  if (!window.confirm('确定' + verb + '「' + essayTitle(doc) + '」吗？原稿、改稿、批改反馈和关联的 '
-    + count + ' 条错题都会移除，无法恢复。')) return;
+  const verb = clear ? t('清空', 'Clear') : t('删除', 'Delete');
+  if (!window.confirm(t(
+    `确定${verb}「${essayTitle(doc)}」吗？原稿、改稿、批改反馈和关联的 ${count} 条错题都会移除，无法恢复。`,
+    `${verb} “${essayTitle(doc)}”? This permanently removes the original, current draft, review and all linked practice cards (${count}).`
+  ))) return;
   const cards = state.cards.filter(card => card.essayId !== doc.id);
   const essays = recentEssays().filter(item => item !== doc);
   // A new identity prevents a pending review from recreating deleted work.
@@ -520,13 +556,13 @@ function recentEssays() {
 }
 
 function progress(doc) {
-  if (pending?.doc === doc && !pending.discarded) return '批改中';
-  if (doc.note) return '批改未成功';
-  if (!doc.review) return '尚未批改';
-  if (doc.review.readOnly) return '仅供对照';
+  if (pending?.doc === doc && !pending.discarded) return t('批改中', 'Reviewing');
+  if (doc.note) return t('批改未成功', 'Review failed');
+  if (!doc.review) return t('尚未批改', 'Not reviewed');
+  if (doc.review.readOnly) return t('仅供对照', 'Earlier review');
   const count = doc.review.issues.filter(issue => !issue.handled).length;
-  if (count) return count + ' 处待处理';
-  return doc.review.issues.length ? '已处理' : '已批改';
+  if (count) return t(count + ' 处待处理', `${count} pending`);
+  return doc.review.issues.length ? t('已处理', 'Done') : t('已批改', 'Reviewed');
 }
 
 let renderLibrary;
@@ -552,7 +588,7 @@ $('#openLibrary').addEventListener('click', () => openFeature('documents', ({ se
     backupReady = true;
     for (const button of controls) button.disabled = false;
   }).catch(() => {
-    $('#backupStatus').textContent = '备份功能未加载，请联网后重新打开「我的作文」。';
+    $('#backupStatus').textContent = t('备份功能未加载，请联网后重新打开「我的作文」。', 'Backup tools didn’t load. Reconnect and reopen My essays.');
   });
 }));
 
@@ -573,7 +609,7 @@ $('#openChallenge').addEventListener('click', () => openFeature('challenge', ({ 
 }, 'prompts'));
 $('#clearDraft').addEventListener('click', () => removeEssay(current, true));
 $('#erase').addEventListener('click', () => {
-  if (!window.confirm('清除这个浏览器里的全部作文、原稿、改稿、反馈和错题？清除后无法恢复，批改额度不会重置。')) return;
+  if (!window.confirm(t('清除这个浏览器里的全部作文、原稿、改稿、反馈和错题？清除后无法恢复，批改额度不会重置。', 'Permanently erase all essays, drafts, reviews and practice cards in this browser? This cannot be undone. Your review quota will not reset.'))) return;
   commitRemoval(newLibrary());
 });
 
@@ -625,21 +661,21 @@ async function copy(text, success) {
     if (text === current.text) {
       editor.focus();
       editor.select();
-      notify('无法访问剪贴板，已选中全文，请手动复制。');
+      notify(t('无法访问剪贴板，已选中全文，请手动复制。', 'Clipboard unavailable. Copy the selected text manually.'));
     } else {
-      notify('无法访问剪贴板，请选中建议后手动复制。');
+      notify(t('无法访问剪贴板，请选中建议后手动复制。', 'Clipboard unavailable. Select and copy the suggestions manually.'));
     }
   }
 }
 
 function formatReview(issues) {
   return issues.map(issue =>
-    [severityLabels[issue.severity], issue.quote, issue.replacement, issue.message].join('\n')
+    [severityLabel(issue.severity), issue.quote, issue.replacement, reasonFor(issue)].join('\n')
   ).join('\n\n');
 }
 
-$('#copyDraft').addEventListener('click', () => copy(current.text, '已复制全文'));
-$('#copyReview').addEventListener('click', () => copy(formatReview(current.review.issues), '已复制批改建议'));
+$('#copyDraft').addEventListener('click', () => copy(current.text, t('已复制全文', 'Draft copied')));
+$('#copyReview').addEventListener('click', () => copy(formatReview(current.review.issues), t('已复制批改建议', 'Suggestions copied')));
 const systemTheme = matchMedia('(prefers-color-scheme: dark)');
 let theme;
 try { theme = localStorage.getItem('swash-theme'); } catch { /* Use the system setting. */ }
@@ -656,6 +692,7 @@ $('#themeButton').addEventListener('click', () => {
   try { localStorage.setItem('swash-theme', theme); } catch { /* Session only. */ }
 });
 
+// Save the same note values as 1.3 so restoring a draft never depends on the UI locale.
 const errors = {
   empty: '请先写下或粘贴一段英文。',
   too_large: `正文超过 ${MAX_BYTES} 字节，请缩短后再提交。`,
@@ -669,8 +706,32 @@ const errors = {
   slow_down: '提交过于频繁，请稍后再试。',
   timeout: '批改超时，请稍后再试。',
   unavailable: '暂时无法完成批改，请稍后再试。',
-  invalid_result: '批改结果不完整或无法核对原文，请稍后再试。'
+  invalid_result: '批改结果不完整或无法核对原文，请稍后再试。',
+  no_quota: '上次提交时额度不足或批改已暂停，请查看当前额度。',
+  incomplete: '未收到完整的批改结果，请检查网络并刷新额度。'
 };
+const englishErrors = {
+  empty: 'Write or paste some English first.',
+  too_large: `Shorten your draft to ${MAX_BYTES} bytes or less.`,
+  too_long: `Keep your draft to ${MAX_WORDS} English words or fewer.`,
+  invalid: 'Check that cookies are enabled for this site, then refresh your quota.',
+  paused: 'Reviews are paused. You can still write, copy text or try the sample.',
+  browser_limit: 'You’ve used today’s free review in this browser.',
+  site_limit: 'The site has used all its reviews for today.',
+  budget_limit: 'The site has reached its monthly limit.',
+  busy: 'Another review is in progress. Try again shortly.',
+  slow_down: 'Too many requests. Try again shortly.',
+  timeout: 'The review timed out. Try again later.',
+  unavailable: 'Review is unavailable. Try again later.',
+  invalid_result: 'The review was incomplete or didn’t match the original. Try again later.',
+  no_quota: 'Your last review was paused or over quota. Check your current allowance.',
+  incomplete: 'The full review didn’t arrive. Check your connection and refresh your quota.'
+};
+const errorText = code => t(errors[code], englishErrors[code]);
+function displayNote(note) {
+  const code = Object.keys(errors).find(key => errors[key] === note);
+  return code ? errorText(code) : note;
+}
 
 function readQuota(data) {
   if (typeof data?.enabled !== 'boolean' || ![0, 1].includes(data.remaining)
@@ -693,24 +754,24 @@ function renderQuota() {
   clearTimeout(resetTimer);
   const allowed = canReview();
   let summary;
-  if (!navigator.onLine) summary = '离线中。可以继续写作和复习，联网后再批改。';
-  else if (checking) summary = '正在查询今日额度…';
-  else if (pending) summary = '正在批改提交的版本…';
-  else if (!quota) summary = '未能确认剩余额度，请刷新额度。';
-  else if (!quota.enabled && !quota.budgetResetAt) summary = errors.paused;
+  if (!navigator.onLine) summary = t('离线中。可以继续写作和复习，联网后再批改。', 'Offline. You can write and practice. Reconnect for AI review.');
+  else if (checking) summary = t('正在查询今日额度…', 'Checking today’s quota…');
+  else if (pending) summary = t('正在批改提交的版本…', 'Reviewing your submitted draft…');
+  else if (!quota) summary = t('未能确认剩余额度，请刷新额度。', 'Couldn’t check your quota. Refresh to try again.');
+  else if (!quota.enabled && !quota.budgetResetAt) summary = errorText('paused');
   else {
     const monthly = Boolean(quota.budgetResetAt);
     const reset = new Date(quota.budgetResetAt || quota.resetAt);
     const delay = reset.getTime() - Date.now();
     if (delay <= 0) {
-      summary = monthly ? '已到月额度恢复时间，请刷新额度。' : '已到每日重置时间，请刷新额度。';
+      summary = monthly ? t('已到月额度恢复时间，请刷新额度。', 'The monthly quota has reset. Refresh to check it.') : t('已到每日重置时间，请刷新额度。', 'The daily quota has reset. Refresh to check it.');
     } else if (!allowed) {
-      const time = reset.toLocaleString('zh-CN', {
-        timeZone: 'Asia/Shanghai', year: monthly ? 'numeric' : undefined, month: 'long', day: 'numeric',
-        hour: '2-digit', minute: '2-digit', hour12: false
+      const time = reset.toLocaleString(locale(), {
+        year: monthly ? 'numeric' : undefined, month: 'short', day: 'numeric',
+        hour: '2-digit', minute: '2-digit', timeZoneName: 'short'
       });
-      const reason = monthly ? errors.budget_limit : !quota.remaining ? errors.browser_limit : errors.site_limit;
-      summary = `${reason}北京时间 ${time} 恢复。`;
+      const reason = errorText(monthly ? 'budget_limit' : !quota.remaining ? 'browser_limit' : 'site_limit');
+      summary = reason + t(`当地时间 ${time} 恢复。`, ` Resets ${time} (local time).`);
     }
     // A month can exceed the timer limit. Repaint locally, never poll the service.
     if (delay > 0) resetTimer = setTimeout(renderQuota, Math.min(delay + 50, 86400000));
@@ -720,13 +781,13 @@ function renderQuota() {
   } else {
     const browser = document.createElement('span');
     const site = document.createElement('span');
-    browser.textContent = `本浏览器今日剩 ${quota.remaining} / 1 篇`;
-    site.textContent = `全站剩 ${quota.siteRemaining} / ${DAILY_CALLS} 次`;
+    browser.textContent = t(`本浏览器今日剩 ${quota.remaining} / 1 篇`, `Today • ${quota.remaining} of 1 review left`);
+    site.textContent = t(`全站剩 ${quota.siteRemaining} / ${DAILY_CALLS} 次`, `Site • ${quota.siteRemaining} of ${DAILY_CALLS} left`);
     $('#quota').replaceChildren(browser, site);
   }
   $('#refreshStatus').hidden = !navigator.onLine || Boolean(allowed) || checking || Boolean(pending);
   $('#reviewDraft').disabled = !allowed || checking || Boolean(pending);
-  $('#reviewLabel').textContent = pending ? '批改中…' : '批改这篇';
+  $('#reviewLabel').textContent = pending ? t('批改中…', 'Reviewing…') : t('批改这篇', 'Review this essay');
 }
 
 async function request(path, options, timeout) {
@@ -769,6 +830,7 @@ async function reviewDraft(event) {
   const { text, version } = doc;
   const scene = $('#scene').value;
   const level = $('#level').value;
+  const explanation = explanationLanguage();
   const resetAt = quota.resetAt;
   pending = { doc };
   showCompletion();
@@ -776,7 +838,7 @@ async function reviewDraft(event) {
   renderReview();
   try {
     const { ok, data } = await request('/api/review', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, scene, level })
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, scene, level, explanation })
     }, 42000);
     const responseQuota = readQuota(data);
     // A review crossing midnight needs a fresh cookie before the next submission.
@@ -786,14 +848,14 @@ async function reviewDraft(event) {
     if (!ok || data?.code) {
       const code = responseQuota?.budgetResetAt ? 'budget_limit' : data?.code;
       doc.note = ['budget_limit', 'site_limit', 'browser_limit', 'paused'].includes(code)
-        ? '上次提交时额度不足或批改已暂停，请查看当前额度。'
+        ? errors.no_quota
         : Object.hasOwn(errors, code) ? errors[code] : errors.unavailable;
     } else if (!responseQuota || !receiveReview(doc, text, version, data.issues)) {
       doc.note = errors.invalid_result;
     }
   } catch {
     quota = null;
-    if (!pending.discarded && state.essays.includes(doc)) doc.note = '未收到完整的批改结果，请检查网络并刷新额度。';
+    if (!pending.discarded && state.essays.includes(doc)) doc.note = errors.incomplete;
   } finally {
     const keep = !pending.discarded && state.essays.includes(doc);
     pending = null;
@@ -817,24 +879,63 @@ window.addEventListener('offline', () => {
 window.addEventListener('online', refreshStatus);
 $('#reviewDraft').addEventListener('click', reviewDraft);
 $('#wordLimit').textContent = MAX_WORDS;
-$('#counter').title = '每篇最多 ' + MAX_WORDS + ' 个英文单词，且不超过 ' + MAX_BYTES + ' 字节。';
-$('#previewIssue').append(issueElement(preview, true));
+function renderLanguage() {
+  for (const [id, label] of [['scene', sceneLabel], ['level', levelLabel]]) {
+    for (const option of $('#' + id).options) option.textContent = label(option.value);
+  }
+  $('#explanation').value = explanationLanguage();
+  $('#counter').title = t(
+    `每篇最多 ${MAX_WORDS} 个英文单词，且不超过 ${MAX_BYTES} 字节。`,
+    `Up to ${MAX_WORDS} English words and ${MAX_BYTES} bytes per essay.`
+  );
+  $('#previewIssue').replaceChildren(issueElement(preview, true));
+  if (!current) return;
+  renderDocumentLabels();
+  library.refreshStatus();
+  renderDraft();
+  refreshTrial?.($('#returnDraft').textContent);
+  updateCount();
+  renderQuota();
+}
+
+$('#languageButton').addEventListener('click', async event => {
+  const toggle = event.currentTarget;
+  toggle.disabled = true;
+  intent++;
+  try {
+    if (await switchInterface()) {
+      $('#toast').textContent = '';
+      renderLanguage();
+    } else notify('English didn’t load. 请联网后重试。');
+  } finally {
+    toggle.disabled = false;
+  }
+});
+$('#explanation').addEventListener('change', event => {
+  setExplanation(event.currentTarget.value);
+  renderLanguage();
+  if (current !== example) notify(t('讲解语言将在下次批改时生效，已有讲解保持原文。',
+    'Applies to your next review. Saved explanations stay in their original language.'));
+});
+renderLanguage();
+if (!languageReady) notify('English didn’t load. 请联网后重试。');
 updateCount();
 const params = new URL(location.href).searchParams;
 if (params.get('example') === '1') {
   await openExample(params.get('practice') === '1');
   if (!current) {
     returnToDraft();
-    $('#exampleButton').textContent = '示例未加载，重试';
-    notify('示例加载失败，当前是你的作文。可在顶栏重试。');
+    $('#exampleButton').textContent = t('示例未加载，重试', 'Retry sample');
+    notify(t('示例加载失败，当前是你的作文。可在顶栏重试。', 'The sample didn’t load. This is your own draft. Try again at the top.'));
   }
 } else showDocument(activeEssay());
 editor.disabled = false;
+$('#languageButton').disabled = false;
 refreshStatus();
 
 if ('serviceWorker' in navigator && window.isSecureContext) {
   navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
     .catch(() => {
-      if (!$('#toast').textContent) notify('本次无法启用离线访问，联网使用不受影响。');
+      if (!$('#toast').textContent) notify(t('本次无法启用离线访问，联网使用不受影响。', 'Offline access is unavailable. You can still use Swash online.'));
     });
 }

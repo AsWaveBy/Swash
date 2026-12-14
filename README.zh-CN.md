@@ -1,16 +1,16 @@
 <div align="center">
   <img src="docs/assets/aswaveby-icon-color.svg" width="72" alt="Aswaveby 标志" />
   <h1>Swash</h1>
-  <p><strong>写英语作文，用中文弄懂每一处修改。</strong></p>
+  <p><strong>写英语作文，用中文或英文弄懂每一处修改。</strong></p>
   <p><a href="https://aswaveby.com/zh/">Aswaveby</a> 出品的英语写作教练。Swash 通读全文后标出问题，改哪一句由你决定。</p>
   <p>
-    <a href="https://swash.aswaveby.com/?example=1"><strong>试改范文</strong></a>
-    · <a href="https://swash.aswaveby.com/?example=1&amp;practice=1">练一句</a>
-    · <a href="https://swash.aswaveby.com/">改自己的作文</a>
+    <a href="https://swash.aswaveby.com/?example=1&amp;lang=zh"><strong>试改范文</strong></a>
+    · <a href="https://swash.aswaveby.com/?example=1&amp;practice=1&amp;lang=zh">练一句</a>
+    · <a href="https://swash.aswaveby.com/?lang=zh">改自己的作文</a>
     · <a href="#run">本地运行</a>
     · <a href="README.md">English</a>
   </p>
-  <a href="https://swash.aswaveby.com/?example=1">
+  <a href="https://swash.aswaveby.com/?example=1&amp;lang=zh">
     <picture>
       <source media="(max-width: 540px) and (prefers-reduced-motion: reduce)" srcset="docs/assets/swash-mobile.png" />
       <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/swash-review.png" />
@@ -18,7 +18,7 @@
       <img src="docs/assets/swash-review.gif" width="1060" alt="作者采纳建议，把 didn't wrote 改成 didn't write，跳过可选表达，再换一句练习同一条规则。" />
     </picture>
   </a>
-  <p><a href="https://swash.aswaveby.com/?example=1">试改这篇范文</a> · 免注册，不占额度 · <a href="docs/assets/swash-mobile.gif">手机动图</a> · <a href="docs/assets/swash-review.png">静态图</a></p>
+  <p><a href="https://swash.aswaveby.com/?example=1&amp;lang=zh">试改这篇范文</a> · 免注册，不占额度 · <a href="docs/assets/swash-mobile.gif">手机动图</a> · <a href="docs/assets/swash-review.png">静态图</a></p>
 </div>
 
 ## 哪一句真的需要改？
@@ -33,10 +33,10 @@
 
 ## 换一句，你会怎么改？
 
-*She didn't went to school.* 哪个词需要改？处理完范文里的两条建议，点「换一句试试」，也可以[直接练这一题](https://swash.aswaveby.com/?example=1&practice=1)。先写出你的改法，再点「查看参考」看参考句和中文讲解。
+*She didn't went to school.* 哪个词需要改？处理完范文里的两条建议，点「换一句试试」，也可以[直接练这一题](https://swash.aswaveby.com/?example=1&practice=1&lang=zh)。先写出你的改法，再点「查看参考」看参考句和中文讲解。
 
 <p align="center">
-  <a href="https://swash.aswaveby.com/?example=1&amp;practice=1">
+  <a href="https://swash.aswaveby.com/?example=1&amp;practice=1&amp;lang=zh">
     <picture>
       <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/swash-practice.png" />
       <img src="docs/assets/swash-practice.gif" width="590" alt="深色模式下，写出 She didn't go to school，再看中文讲解，弄懂为什么 didn't 后要用动词原形 go。" />
@@ -60,20 +60,26 @@
 
 ## 免费在线公测
 
-[打开 Swash](https://swash.aswaveby.com/) 即可使用，无需注册、安装或填写 API Key。也可以[在本机自备模型](#run)，使用短语和句子补全、润色、翻译、双语对话及邮件写作工具。另见 [Windows 桌面版](#windows-app)、[项目来源](#origin)与 [MIT 协议](LICENSE)。
+[打开 Swash](https://swash.aswaveby.com/?lang=zh) 即可使用，无需注册、安装或填写 API Key。也可以[在本机自备模型](#run)，使用短语和句子补全、润色、翻译、双语对话及邮件写作工具。另见 [Windows 桌面版](#windows-app)、[项目来源](#origin)与 [MIT 协议](LICENSE)。
+
+### 界面和讲解语言
+
+点右上角地球图标旁的语言名称切换界面，在编辑器上方单独选择「讲解语言」。例如，用英文界面写作，批改时看中文解释。范文会立即切换讲解，个人作文从下一次批改开始使用新设置。已有反馈和错题保留原文，切换语言不占额度。
+
+首次直接打开时，中文浏览器默认显示中文，其他语言默认显示英文。本页链接打开中文界面，手动选择的语言保存在当前浏览器。
 
 ### 篇幅和使用额度
 
 - 正文至少要有 1 个英文单词，最多 **500 个英文单词**，同时不能超过 **6,000 个 UTF-8 字节**。超出限制时，由你决定删减哪部分。
 - 每个浏览器每天可成功批改 **1 篇**，没有发现明显问题也算一次。批改失败不扣个人次数，全站还有额度时可手动重试。
-- 全站每天最多调用模型 **50 次**，失败、重试和上线首日的实测调用都计入总量。个人和全站的每日额度都在北京时间 08:00（UTC 00:00）重置。编辑区会显示当天剩余额度。
+- 全站每天最多调用模型 **50 次**，失败、重试和上线首日的实测调用都计入总量。个人和全站的每日额度都在北京时间 08:00（UTC 00:00）重置。编辑区会显示剩余额度，用完后按设备所在时区显示恢复时间。
 - 全站另有月度额度。如果月度额度先用完，即使当天还有次数，也会暂停批改，等下个月重置后再恢复。月度额度在每月 1 日北京时间 08:00（UTC 00:00）重置。
 
 在线公测对访客免费。暂停批改期间，仍可编辑、复制、使用范文、对照原稿和复习已保存的反馈与错题。
 
 ### 正文发给谁，草稿存在哪里
 
-在线版的 AI 功能仅限手动批改。只有点 **批改这篇**，Swash 才会把当前作文全文、所选写作场景和英语水平通过 Cloudflare AI Gateway 交给 [Cloudflare Workers AI](https://developers.cloudflare.com/workers-ai/platform/data-usage/) 处理。每次提交只发送一次，不会自动重试。输入、单词补全、切换或恢复作文、采纳建议和复习错题都在浏览器内完成。
+在线版的 AI 功能仅限手动批改。只有点 **批改这篇**，Swash 才会把当前作文全文、写作场景、英语水平和讲解语言通过 Cloudflare AI Gateway 交给 [Cloudflare Workers AI](https://developers.cloudflare.com/workers-ai/platform/data-usage/) 处理。每次提交只发送一次，不会自动重试。输入、单词补全、切换或恢复作文、采纳建议和复习错题都在浏览器内完成。
 
 Swash 用本站设置的短期 Cookie 和每日匿名计数来限制用量，不采集设备指纹，不把正文或批改结果存进服务端数据库。Swash 和网关都不会缓存正文或批改结果，也不会将它们写入日志。请避免提交敏感内容。
 

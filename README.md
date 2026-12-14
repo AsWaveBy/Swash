@@ -1,24 +1,24 @@
 <div align="center">
   <img src="docs/assets/aswaveby-icon-color.svg" width="72" alt="Aswaveby mark" />
   <h1>Swash</h1>
-  <p><strong>Write in English. Understand each edit in Chinese.</strong></p>
+  <p><strong>Write in English. Get explanations in English or Chinese.</strong></p>
   <p>An English writing coach by <a href="https://aswaveby.com/">Aswaveby</a>. Swash reads the whole draft and explains what you can change and why.</p>
   <p>
-    <a href="https://swash.aswaveby.com/?example=1"><strong>Try the sample</strong></a>
-    · <a href="https://swash.aswaveby.com/?example=1&amp;practice=1">Practice one sentence</a>
-    · <a href="https://swash.aswaveby.com/">Write</a>
+    <a href="https://swash.aswaveby.com/?example=1&amp;lang=en"><strong>Try the sample</strong></a>
+    · <a href="https://swash.aswaveby.com/?example=1&amp;practice=1&amp;lang=en">Practice one sentence</a>
+    · <a href="https://swash.aswaveby.com/?lang=en">Write</a>
     · <a href="#run">Run&nbsp;locally</a>
     · <a href="README.zh-CN.md">简体中文</a>
   </p>
-  <a href="https://swash.aswaveby.com/?example=1">
+  <a href="https://swash.aswaveby.com/?example=1&amp;lang=en">
     <picture>
-      <source media="(max-width: 540px) and (prefers-reduced-motion: reduce)" srcset="docs/assets/swash-mobile.png" />
-      <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/swash-review.png" />
-      <source media="(max-width: 540px)" srcset="docs/assets/swash-mobile.gif" />
-      <img src="docs/assets/swash-review.gif" width="1060" alt="The writer accepts didn't write in place of didn't wrote, skips an optional edit and opens a new sentence to practice the same rule." />
+      <source media="(max-width: 540px) and (prefers-reduced-motion: reduce)" srcset="docs/assets/swash-mobile-en.png" />
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/swash-review-en.png" />
+      <source media="(max-width: 540px)" srcset="docs/assets/swash-mobile-en.gif" />
+      <img src="docs/assets/swash-review-en.gif" width="1060" alt="The writer accepts didn't write in place of didn't wrote, skips an optional edit and opens a new sentence to practice the same rule." />
     </picture>
   </a>
-  <p><a href="https://swash.aswaveby.com/?example=1">Edit this essay</a> · No signup or quota needed · <a href="docs/assets/swash-mobile.gif">Mobile GIF</a> · <a href="docs/assets/swash-review.png">Still image</a></p>
+  <p><a href="https://swash.aswaveby.com/?example=1&amp;lang=en">Edit this essay</a> · No signup or quota needed · <a href="docs/assets/swash-mobile-en.gif">Mobile GIF</a> · <a href="docs/assets/swash-review-en.png">Still image</a></p>
 </div>
 
 ## Which edit actually matters?
@@ -27,59 +27,65 @@
 
 **Didn't** already marks the past tense, so the next verb takes its base form, **write**. That's a grammar fix. Elsewhere in the essay, Swash suggests rephrasing *For the exact time* as a conditional. That one is a matter of style.
 
-- **Edit in context.** Select **批改这篇** (Review this essay) for up to five suggestions with Chinese explanations. Accept, skip or edit a passage yourself. You can undo the last accept or skip.
-- **Compare your drafts.** Switch between essays in **我的作文** (My essays). Open **对照原稿** (Compare drafts) to see exactly what changed since the last successful review.
-- **Save a tricky sentence.** Select **收藏** to keep the original, suggested edit, reason and source in **错题本** (Review cards). The sample's two built-in suggestions stay separate from your essays and cards.
+- **Edit in context.** Select **Review this essay** for up to five suggestions with explanations in your chosen language. Accept, skip or edit a passage yourself. You can undo the last accept or skip.
+- **Compare your drafts.** Switch between essays in **My essays**. Open **Compare with original** to see exactly what changed since the last successful review.
+- **Save a tricky sentence.** Select **Save** to keep the original, suggested edit, reason and source in **Practice**. The sample's two built-in suggestions stay separate from your essays and cards.
 
 ## Can you apply the same rule?
 
-*She didn't went to school.* Which word needs to change? After the two sample edits, choose **换一句试试** (Try another sentence) or [jump straight to the question](https://swash.aswaveby.com/?example=1&practice=1). Write your version, then select **查看参考** to see a suggested answer and the explanation in Chinese.
+*She didn't went to school.* Which word needs to change? After the two sample edits, choose **Try another sentence** or [jump straight to the question](https://swash.aswaveby.com/?example=1&practice=1&lang=en). Write your version, then select **Show answer** to see a suggested rewrite and the reason behind it.
 
 <p align="center">
-  <a href="https://swash.aswaveby.com/?example=1&amp;practice=1">
+  <a href="https://swash.aswaveby.com/?example=1&amp;practice=1&amp;lang=en">
     <picture>
-      <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/swash-practice.png" />
-      <img src="docs/assets/swash-practice.gif" width="590" alt="In dark mode, the learner writes She didn't go to school and checks why didn't takes the base form go." />
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/swash-practice-en.png" />
+      <img src="docs/assets/swash-practice-en.gif" width="590" alt="In dark mode, the learner writes She didn't go to school and checks why didn't takes the base form go." />
     </picture>
   </a>
 </p>
 
-The sample and practice questions run in your browser. They leave your drafts and daily review allowance untouched. Your answers are discarded when you leave. [View a still image](docs/assets/swash-practice.png).
+The sample and practice questions run in your browser. They leave your drafts and daily review allowance untouched. Your answers are discarded when you leave. [View a still image](docs/assets/swash-practice-en.png).
 
 ## From first draft to final copy
 
 | What you want to do | How Swash helps |
 | --- | --- |
-| Find a topic | **每日挑战** offers a new prompt at each of three levels every day, with suggested lengths. Select **开始写作** to open a new essay and keep your current draft. |
-| Review a mistake | **错题本** shows how many cards are due. Browse saved cards by category. During practice, highlights show where your rewrite differs from the suggestion. Other answers can be valid. Rate your recall to review in 10 minutes or after 1, 3 or 7 days, or mark the card as mastered. |
-| Choose what to practice next | **学习报告** counts nonempty essays, words in current drafts and cards due or mastered in this browser. It groups saved errors by category and lists optional edits separately. Open your cards directly from the report. |
+| Find a topic | **Daily challenge** offers a new prompt at each of three levels every day, with suggested lengths. Select **Start writing** to open a new essay and keep your current draft. |
+| Review a mistake | **Practice** shows how many cards are due. Browse saved cards by category. During practice, highlights show where your rewrite differs from the suggestion. Other answers can be valid. Rate your recall to review in 10 minutes or after 1, 3 or 7 days, or mark the card as mastered. |
+| Choose what to practice next | **Learning report** counts nonempty essays, words in current drafts and cards due or mastered in this browser. It groups saved errors by category and lists optional edits separately. Open your cards directly from the report. |
 | Prepare for a specific audience | Choose general English, CET-4, CET-6, IELTS, academic writing, business email or everyday conversation. Choose one of three proficiency levels for the explanations. Exam modes do not provide official scores. |
-| Move your work to another computer | Export a JSON backup from **我的作文** and import it in another browser. Merging keeps local practice progress and saves conflicting essay versions separately. |
+| Move your work to another computer | Export a JSON backup from **My essays** and import it in another browser. Merging keeps local practice progress and saves conflicting essay versions separately. |
 | Hand in a draft or keep a review | Export Markdown or a Word-compatible RTF file. Print the current draft or the review report, or save it as a PDF from the print dialog. |
 | Practice offline | Once a supported browser has saved the app files online, you can write, revisit feedback and practice offline. You can also install Swash from the browser menu. AI review requires a connection. |
 
 ## Free online beta
 
-[Open Swash](https://swash.aswaveby.com/) without an account, installation or API key. To use phrase and sentence completion, polishing, translation, bilingual chat and email tools, [run the local app](#run) with your own model. See also the [Windows app](#windows-app), [project origins](#origin) and [MIT license](LICENSE).
+[Open Swash](https://swash.aswaveby.com/?lang=en) without an account, installation or API key. To use phrase and sentence completion, polishing, translation, bilingual chat and email tools, [run the local app](#run) with your own model. See also the [Windows app](#windows-app), [project origins](#origin) and [MIT license](LICENSE).
+
+### Language settings
+
+Use the globe in the header to switch the interface. Choose **Explanations** above the editor to set the language of your next review independently. The sample updates immediately. Saved feedback and practice cards keep their original wording. Changing languages uses no review quota.
+
+A direct visit uses your browser language the first time, with English as the fallback. Links in this README open the English interface. Swash remembers your manual choices in this browser.
 
 ### Essay and usage limits
 
 - Each essay must contain at least one English word. The maximum is **500 English words** and **6,000 UTF-8 bytes**. Shorten longer drafts yourself to choose what gets reviewed.
 - Each browser can complete **1 review per day**, including a review that finds no issues. If a review fails, you can retry manually while capacity remains.
-- The site can make up to **50 model calls per day** in total, including failed calls, retries and launch-day checks. Both daily limits reset at **00:00 UTC (08:00 Beijing time)**. The editor shows the remaining daily quota.
-- A separate monthly quota applies sitewide. If it runs out, reviews pause even if daily calls remain. The monthly quota resets on the **first day of each month at 00:00 UTC (08:00 Beijing time)**.
+- The site can make up to **50 model calls per day** in total, including failed calls, retries and launch-day checks. Both daily limits reset at **00:00 UTC**. When you run out, Swash shows the reset time in your device’s time zone.
+- A separate monthly quota applies sitewide. If it runs out, reviews pause even if daily calls remain. The monthly quota resets on the **first day of each month at 00:00 UTC**.
 
 The beta is free for visitors. While reviews are paused, you can still edit, copy, use the example, compare drafts and study saved feedback and cards.
 
 ### Where your writing goes
 
-Manual review is the only online AI feature. When you select **批改这篇**, Swash sends the full text of your current essay, the writing context and your proficiency level once through Cloudflare AI Gateway to [Cloudflare Workers AI](https://developers.cloudflare.com/workers-ai/platform/data-usage/). There are no automatic retries. Typing, word completion, switching and restoring essays, applying suggestions and studying cards stay in your browser.
+Manual review is the only online AI feature. When you select **Review this essay**, Swash sends the full text of your current essay, the writing context, your proficiency level and the explanation language once through Cloudflare AI Gateway to [Cloudflare Workers AI](https://developers.cloudflare.com/workers-ai/platform/data-usage/). There are no automatic retries. Typing, word completion, switching and restoring essays, applying suggestions and studying cards stay in your browser.
 
 Swash uses a short-lived first-party cookie and anonymous daily counters to enforce limits. It does not fingerprint your device or store essays or feedback in a server database. Swash and its gateway do not log or cache essays or feedback. Avoid submitting sensitive information.
 
-If a suggestion changes your meaning, select **这条建议有问题？** next to it. Preview the reason, copy it or open an email draft. Swash includes only the reason in the message body and leaves out your writing and the suggestion. You decide whether to send it in your email app.
+If a suggestion changes your meaning, select **Report a problem** next to it. Preview the reason, copy it or open an email draft. Swash includes only the reason in the message body and leaves out your writing and the suggestion. You decide whether to send it in your email app.
 
-Anyone sharing this browser profile can see your essays, feedback and cards. Copy important work before leaving a shared device or if the browser can't save changes. **清空草稿** (Clear draft) and deleting an essay also remove its feedback and cards. **清除全部学习数据** removes all essays, feedback and cards from this browser. Clearing learning data does not reset the quota. Downloaded files remain on your device. Keep backups private as they contain your writing and feedback in plain text.
+Anyone sharing this browser profile can see your essays, feedback and cards. Copy important work before leaving a shared device or if the browser can't save changes. **Clear draft** and deleting an essay also remove its feedback and cards. **Clear all learning data** removes all essays, feedback and cards from this browser. Clearing learning data does not reset the quota. Downloaded files remain on your device. Keep backups private as they contain your writing and feedback in plain text.
 
 <a id="run"></a>
 

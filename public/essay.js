@@ -1,5 +1,6 @@
 import { MAX_ISSUES } from './limits.js';
 import { validPreferences } from './scenes.js';
+import { t } from './i18n.js';
 
 export function newEssay(text = '') {
   return {
@@ -9,7 +10,7 @@ export function newEssay(text = '') {
 }
 
 export function essayTitle(doc) {
-  return doc.title || Array.from(doc.text.trim().split('\n', 1)[0]).slice(0, 48).join('') || '我的英语作文';
+  return doc.title || Array.from(doc.text.trim().split('\n', 1)[0]).slice(0, 48).join('') || t('我的英语作文', 'My English essay');
 }
 
 export function newLibrary() {
@@ -24,7 +25,7 @@ const timestamp = n => offset(n) && n <= 8640000000000000;
 function validFeedback(issue) {
   return issue && [issue.quote, issue.replacement, issue.message].every(s => nonempty(s) && s.length <= 500)
     && issue.quote.trim() !== issue.replacement.trim() && !issue.replacement.includes('\r')
-    && /\p{Script=Han}/u.test(issue.message) && ['error', 'suggestion'].includes(issue.severity);
+    && /[a-zA-Z\p{Script=Han}]/u.test(issue.message) && ['error', 'suggestion'].includes(issue.severity);
 }
 
 // All positions are UTF-16 offsets, never a search for the first similar sentence.

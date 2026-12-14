@@ -1,4 +1,5 @@
-import { validLibrary } from './essay.js';
+import { validLibrary } from './essay.js?v=1.4';
+import { t } from './i18n.js';
 
 const feedback = ['sourceStart', 'quote', 'replacement', 'message', 'severity'];
 
@@ -95,9 +96,10 @@ export function setupBackup({ library, notify, onImported }) {
       link.href = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
       setTimeout(() => URL.revokeObjectURL(link.href), 30000);
       link.click();
-      report('已请求下载备份。文件含作文和批改内容，请妥善保管。');
+      report(t('已请求下载备份。文件含作文和批改内容，请妥善保管。',
+        'Download requested. Keep the backup safe. It contains your essays and feedback.'));
     } catch {
-      report('无法生成备份，请先复制需要的正文。');
+      report(t('无法生成备份，请先复制需要的正文。', 'Could not create a backup. Copy any writing you want to keep.'));
     }
   });
 
@@ -106,7 +108,8 @@ export function setupBackup({ library, notify, onImported }) {
     const file = input.files[0];
     input.value = '';
     if (!file || open.disabled) return;
-    if (file.size > 16 * 1024 * 1024) return report('备份超过 16 MB，请检查是否选对了文件。');
+    if (file.size > 16 * 1024 * 1024) return report(t('备份超过 16 MB，请检查是否选对了文件。',
+      'This backup exceeds 16 MB. Check that you chose the right file.'));
     open.disabled = true;
     try {
       let added;
@@ -116,13 +119,18 @@ export function setupBackup({ library, notify, onImported }) {
         const incoming = snapshot(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)), true);
         added = additions(snapshot(library.state), incoming);
       } catch {
-        return report('无法读取备份，请选择完整的 Swash JSON 备份文件。');
+        return report(t('无法读取备份，请选择完整的 Swash JSON 备份文件。',
+          'Could not read this file. Choose a complete Swash JSON backup.'));
       }
       const { essays, cards } = added;
-      const count = essays.length + ' 篇作文、' + cards.length + ' 条错题';
-      if (!essays.length && !cards.length) return report('没有新内容，已有错题保留本机复习进度。');
-      if (!window.confirm('将新增 ' + count + '。有改动的作文另存一份，已有错题保留本机复习进度。确定导入吗？')) {
-        return report('已取消导入。');
+      const count = t(essays.length + ' 篇作文、' + cards.length + ' 条错题',
+        essays.length + (essays.length === 1 ? ' essay' : ' essays') + ' and '
+        + cards.length + (cards.length === 1 ? ' practice card' : ' practice cards'));
+      if (!essays.length && !cards.length) return report(t('没有新内容，已有错题保留本机复习进度。',
+        'Nothing new to import. Your practice progress is unchanged.'));
+      if (!window.confirm(t('将新增 ' + count + '。有改动的作文另存一份，已有错题保留本机复习进度。确定导入吗？',
+        'Import ' + count + '? Swash keeps changed essays as separate copies and preserves your progress on existing cards.'))) {
+        return report(t('已取消导入。', 'Import canceled.'));
       }
       dialog.inert = document.body.inert = true;
       let saved;
@@ -132,10 +140,11 @@ export function setupBackup({ library, notify, onImported }) {
         dialog.inert = document.body.inert = false;
       }
       if (!saved) {
-        return report('未能确认导入结果。请检查浏览器存储空间和本机数据是否有变化，再重试。');
+        return report(t('未能确认导入结果。请检查浏览器存储空间和本机数据是否有变化，再重试。',
+          'Could not confirm the import. Check browser storage space and any changes to your local data, then try again.'));
       }
       onImported();
-      report('已导入 ' + count + '。');
+      report(t('已导入 ' + count + '。', 'Imported ' + count + '.'));
     } finally {
       open.disabled = false;
     }

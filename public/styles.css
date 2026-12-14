@@ -304,6 +304,12 @@ button:disabled {
   color: var(--link);
 }
 
+#languageButton {
+  padding-inline: 8px;
+  color: var(--link);
+  white-space: nowrap;
+}
+
 #themeButton {
   width: 44px;
   height: 44px;
@@ -892,7 +898,7 @@ dialog p, .essay-row span {
   }
 }
 
-@media (max-width: 860px) {
+@media (max-width: 1040px) {
   .topbar-inner {
     flex-wrap: wrap;
     padding: 8px 16px;
@@ -927,8 +933,36 @@ dialog p, .essay-row span {
     gap: 4px;
   }
 
-  #learning svg {
+  #learning svg, .beta {
     display: none;
+  }
+
+  #learning button {
+    white-space: normal;
+    line-height: 1.2;
+    text-wrap: balance;
+  }
+
+  #languageButton {
+    gap: 4px;
+    padding-inline: 4px;
+  }
+
+  .workspace > .heading {
+    flex-wrap: wrap;
+  }
+
+  #preferences label {
+    flex-wrap: nowrap;
+  }
+
+  html:lang(en) .editor-footer {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .editor-tools {
+    flex-wrap: wrap;
   }
 
   #preferences {
@@ -985,12 +1019,6 @@ dialog p, .essay-row span {
   .brand img {
     width: 28px;
     height: 28px;
-  }
-
-  .beta {
-    font-size: .75rem;
-    padding-left: 8px;
-    margin-left: 4px;
   }
 
   .workspace {
@@ -1063,12 +1091,20 @@ dialog p, .essay-row span {
     font-size: .8125rem;
   }
 
-  .beta, #reviewDraft svg {
+  #languageButton svg, #reviewDraft svg {
     display: none;
   }
 
   .editor-tools, #saveStatus {
     font-size: .75rem;
+  }
+
+  .editor-tools {
+    padding-inline: 10px 4px;
+  }
+
+  .editor-tools button {
+    padding-inline: 4px;
   }
 
   #saveStatus::before {

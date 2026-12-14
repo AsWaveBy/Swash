@@ -1,4 +1,4 @@
-import { matchesQuote, validIssues } from './essay.js';
+import { matchesQuote, validIssues } from './essay.js?v=1.4';
 
 // One reversible decision per live essay. Nothing here is saved with the draft.
 const lastDecision = new WeakMap();

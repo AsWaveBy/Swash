@@ -1,39 +1,48 @@
-import { categories, classify } from './categories.js';
-import { essayTitle } from './essay.js';
-import { startPractice } from './practice.js?v=1.3';
+import { categories, categoryLabel, classify } from './categories.js?v=1.4';
+import { essayTitle } from './essay.js?v=1.4';
+import { locale, t } from './i18n.js';
+import { startPractice } from './practice.js?v=1.4';
 import { cardStatus } from './schedule.js';
 import { button, element } from './ui.js';
 
 const pageSize = 10;
-const statuses = { due: '已到期', scheduled: '已安排', mastered: '已掌握' };
 
 function reviewTime(time) {
-  return new Date(time).toLocaleString('zh-CN', {
-    month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false
+  return new Date(time).toLocaleString(locale(), {
+    month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'
   });
+}
+
+function nextReview(time) {
+  const date = reviewTime(time);
+  return t(`下次复习时间是 ${date}。`, `Your next review is on ${date}.`);
 }
 
 function mountList({ state, cards, feedbackElement, save }) {
   const filters = element('div', '', 'card-filters');
-  const status = select('cardStatus', '状态', statuses);
-  const category = select('cardCategory', '类别', Object.fromEntries(categories.map(name => [name, name])));
-  const severity = select('cardSeverity', '类型', { error: '明确错误', suggestion: '可选表达' });
+  const statuses = { due: t('已到期', 'Due'), scheduled: t('已安排', 'Scheduled'), mastered: t('已掌握', 'Mastered') };
+  const status = select('cardStatus', t('状态', 'Status'), t('全部状态', 'All statuses'), statuses);
+  const category = select('cardCategory', t('类别', 'Category'), t('全部类别', 'All categories'),
+    Object.fromEntries(categories.map(name => [name, categoryLabel(name)])));
+  const severity = select('cardSeverity', t('类型', 'Type'), t('全部类型', 'All types'), {
+    error: t('明确错误', 'Error'), suggestion: t('可选表达', 'Optional edit')
+  });
   const count = element('p');
   count.setAttribute('role', 'status');
   const pager = element('div', '', 'card-pager');
-  const previous = button('上一页', () => go(-1), 'secondary');
-  const next = button('下一页', () => go(1), 'secondary');
+  const previous = button(t('上一页', 'Previous'), () => go(-1), 'secondary');
+  const next = button(t('下一页', 'Next'), () => go(1), 'secondary');
   const position = element('span');
   pager.append(previous, position, next);
   cards.before(filters, count);
   cards.after(pager);
   let page = 0;
 
-  function select(id, label, options) {
+  function select(id, label, all, options) {
     const node = element('select');
     node.id = id;
     node.setAttribute('aria-label', label);
-    node.add(new Option('全部' + label, ''));
+    node.add(new Option(all, ''));
     for (const [key, name] of Object.entries(options)) node.add(new Option(name, key));
     node.addEventListener('change', () => {
       page = 0;
@@ -64,7 +73,9 @@ function mountList({ state, cards, feedbackElement, save }) {
     previous.disabled = !page;
     next.disabled = page + 1 >= pages;
     count.textContent = matching.length
-      ? `共 ${matching.length} 条。类别按中文讲解粗分。` : '没有符合条件的收藏，换个筛选条件试试。';
+      ? t(`共 ${matching.length} 条。类别按讲解粗分。`,
+        `${matching.length} ${matching.length === 1 ? 'card' : 'cards'}. Categories are estimated from the explanations.`)
+      : t('没有符合条件的收藏，换个筛选条件试试。', 'No cards match. Try another filter.');
     const focused = Array.from(cards.querySelectorAll('button')).indexOf(document.activeElement);
     const start = page * pageSize;
     const visible = matching.slice(start, start + pageSize);
@@ -81,17 +92,18 @@ function mountList({ state, cards, feedbackElement, save }) {
     const heading = item.querySelector('h3');
     const progress = cardStatus(card, now);
     heading.tabIndex = -1;
-    heading.append(' · ' + classify(card.message).category + ' · ' + statuses[progress]);
+    heading.append(' · ' + categoryLabel(classify(card.message).category) + ' · ' + statuses[progress]);
     const doc = state.essays.find(essay => essay.id === card.essayId);
-    const schedule = progress === 'scheduled' ? ' · 下次复习 ' + reviewTime(card.dueAt) : '';
-    item.querySelector('p').after(element('p', '来自「' + essayTitle(doc) + '」' + schedule));
-    const mastered = button(card.mastered ? '恢复复习' : '标记已掌握', () => {
+    const schedule = progress === 'scheduled' ? t(' · 下次复习 ', ' · Due ') + reviewTime(card.dueAt) : '';
+    const name = essayTitle(doc);
+    item.querySelector('p').after(element('p', t(`来自「${name}」`, `From “${name}”`) + schedule));
+    const mastered = button(card.mastered ? t('恢复复习', 'Resume practice') : t('标记已掌握', 'Mark as mastered'), () => {
       card.mastered = !card.mastered;
       delete card.stage;
       delete card.dueAt;
       save();
     });
-    const remove = button('移除', () => {
+    const remove = button(t('移除', 'Remove'), () => {
       const index = state.cards.indexOf(card);
       if (index < 0) return;
       state.cards.splice(index, 1);
@@ -150,7 +162,7 @@ export function openNotebook({ library, notify, feedbackElement, onChange }) {
     onChange();
     refresh(true);
     const saved = await library.save();
-    const message = '错题本的更改未能保存，刷新后可能丢失。';
+    const message = t('错题本的更改未能保存，刷新后可能丢失。', 'Your changes could not be saved. Refreshing may lose them.');
     if (!saved && !warning.isConnected) notify(message);
     warning.textContent = saved ? '' : message;
   }
@@ -169,19 +181,22 @@ export function openNotebook({ library, notify, feedbackElement, onChange }) {
     }
     const { due, scheduled, mastered } = counts;
     if (result) {
-      result.textContent = due ? '还有到期的错题，可以返回继续复习。'
-        : scheduled ? '下次复习时间是 ' + reviewTime(next) + '。' : '所有收藏都已掌握。';
+      result.textContent = due ? t('还有到期的错题，可以返回继续复习。', 'More cards are due. Go back to keep practicing.')
+        : scheduled ? nextReview(next) : t('所有收藏都已掌握。', 'You’ve mastered all your cards.');
       return;
     }
     details.hidden = !state.cards.length;
     summary.textContent = details.hidden
-      ? '批改后，点建议旁的「收藏」，就能在这里复习原句、改法和原因。'
-      : `已到期 ${due} 条 · 已安排 ${scheduled} 条 · 已掌握 ${mastered} 条`;
+      ? t('批改后，点建议旁的「收藏」，就能在这里复习原句、改法和原因。',
+        'After a review, select Save next to a suggestion to practice it here.')
+      : t(`已到期 ${due} 条 · 已安排 ${scheduled} 条 · 已掌握 ${mastered} 条`,
+        `${due} due · ${scheduled} scheduled · ${mastered} mastered`);
     row.hidden = !due && !scheduled;
     if (!row.hidden) {
       launch.className = due ? 'primary' : 'secondary';
-      launch.textContent = due ? `开始复习 · ${due} 条` : '提前复习';
-      hint.textContent = due ? '先自己改写，再看建议。不占批改额度。' : '下次复习时间是 ' + reviewTime(next) + '。';
+      launch.textContent = due ? t(`开始复习 · ${due} 条`, `Start practice · ${due}`) : t('提前复习', 'Practice early');
+      hint.textContent = due ? t('先自己改写，再看建议。不占批改额度。',
+        'Try a rewrite before you check the suggestion. Practice never uses your daily review.') : nextReview(next);
     }
     if (details.hidden && details.open) {
       details.open = false;
@@ -205,11 +220,11 @@ export function openNotebook({ library, notify, feedbackElement, onChange }) {
   function finish(count) {
     practicing = false;
     const page = element('div', '', 'practice-page');
-    const heading = element('h3', `本轮已复习 ${count} 条`);
+    const heading = element('h3', t(`本轮已复习 ${count} 条`, `You practiced ${count} ${count === 1 ? 'card' : 'cards'}`));
     heading.id = 'practiceResult';
     result = element('p');
     result.setAttribute('role', 'status');
-    const done = button('返回错题本', back, 'secondary');
+    const done = button(t('返回错题本', 'Back to practice'), back, 'secondary');
     done.setAttribute('aria-describedby', heading.id);
     page.append(heading, result, done);
     root.replaceChildren(page);

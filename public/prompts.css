@@ -28,6 +28,12 @@
   font-weight: 400;
 }
 
+html:lang(en) #trial label span {
+  display: block;
+  margin-left: 0;
+  margin-top: 4px;
+}
+
 #trial [lang="en"] {
   font-size: 1.0625rem;
   line-height: 1.55;

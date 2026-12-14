@@ -1,7 +1,6 @@
 {
-  "name": "Swash · 英语写作教练",
+  "name": "Swash",
   "short_name": "Swash",
-  "lang": "zh-CN",
   "id": "./",
   "start_url": "./",
   "scope": "./",

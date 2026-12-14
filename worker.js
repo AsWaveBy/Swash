@@ -33,7 +33,8 @@ async function readDraft(request) {
     }
     const data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, length)));
     if (!data || typeof data.text !== 'string' || !validPreferences(data)
-      || Object.keys(data).some(key => !['text', 'scene', 'level'].includes(key))) return { code: 'invalid' };
+      || (data.explanation !== undefined && !['zh', 'en'].includes(data.explanation))
+      || Object.keys(data).some(key => !['text', 'scene', 'level', 'explanation'].includes(key))) return { code: 'invalid' };
     return { ...data, code: inputError(data.text) };
   } catch {
     return { code: 'invalid' };

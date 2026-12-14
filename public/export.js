@@ -1,5 +1,7 @@
+import { handledLabel, t } from './i18n.js';
+
 function download(title, extension, type, data) {
-  const name = Array.from(title || '作文').slice(0, 48).join('').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_');
+  const name = Array.from(title || t('作文', 'Essay')).slice(0, 48).join('').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_');
   const link = document.createElement('a');
   link.download = 'Swash-' + name + '.' + extension;
   link.href = URL.createObjectURL(new Blob([data], { type }));
@@ -39,23 +41,25 @@ function add(parent, tag, text) {
 }
 
 function report(content, { title, text, review }) {
-  add(content, 'h1', title ? title + ' · 批改报告' : '批改报告');
-  add(content, 'h2', '提交时的原稿');
-  add(content, 'p', review.original);
+  add(content, 'h1', (title ? title + ' · ' : '') + t('批改报告', 'Review report'));
+  add(content, 'h2', t('提交时的原稿', 'Submitted draft'));
+  add(content, 'p', review.original).lang = 'en';
   if (review.original !== text) {
-    add(content, 'h2', '当前稿');
-    add(content, 'p', text);
+    add(content, 'h2', t('当前稿', 'Current draft'));
+    add(content, 'p', text).lang = 'en';
   }
-  add(content, 'h2', '批改建议');
-  if (review.readOnly) add(content, 'p', '上次反馈仅供对照，当前稿尚未批改。');
-  if (!review.issues.length) add(content, 'p', '本次批改没有发现明显问题。');
+  add(content, 'h2', t('批改建议', 'Suggestions'));
+  if (review.readOnly) add(content, 'p', t('上次反馈仅供对照，当前稿尚未批改。',
+    'This feedback applies to your submitted draft. Your current draft has not been reviewed yet.'));
+  if (!review.issues.length) add(content, 'p', t('本次批改没有发现明显问题。', 'This review found no clear issues.'));
   review.issues.forEach((issue, i) => {
     const item = add(content, 'article', '');
-    const label = issue.severity === 'error' ? '明确错误' : '可选表达';
-    const status = issue.handled || (review.readOnly ? '仅供对照' : '待处理');
+    const label = issue.severity === 'error' ? t('明确错误', 'Error') : t('可选表达', 'Optional edit');
+    const status = issue.handled ? handledLabel(issue.handled)
+      : review.readOnly ? t('仅供对照', 'For reference') : t('待处理', 'Pending');
     add(item, 'h3', (i + 1) + '. ' + label + ' · ' + status);
-    add(item, 'p', issue.quote + ' → ' + issue.replacement);
-    add(item, 'p', issue.message);
+    add(item, 'p', issue.quote + ' → ' + issue.replacement).lang = 'en';
+    add(item, 'p', issue.message).lang = /\p{Script=Han}/u.test(issue.message) ? 'zh-CN' : 'en';
   });
 }
 
@@ -68,7 +72,7 @@ function printEssay(doc, withReport) {
   if (withReport) report(content, doc);
   else {
     if (doc.title) add(content, 'h1', doc.title);
-    add(content, 'p', doc.text);
+    add(content, 'p', doc.text).lang = 'en';
   }
   document.body.append(content);
   window.addEventListener('afterprint', () => content.remove(), { once: true });
