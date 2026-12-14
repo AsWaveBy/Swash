@@ -1,0 +1,87 @@
+#feedback {
+  width: min(440px, 100% - 32px);
+  scroll-padding-top: 80px;
+}
+
+#feedback .heading {
+  margin-bottom: 0;
+}
+
+#feedback .heading button {
+  flex-shrink: 0;
+}
+
+#feedback .feedback-reasons,
+#feedback .feedback-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+}
+
+#feedback label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+#feedback input {
+  margin: 0;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--brand);
+  cursor: pointer;
+}
+
+#feedback label:hover,
+#feedback label:has(:checked) {
+  color: var(--link);
+}
+
+#feedback h3 {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+#feedback textarea {
+  display: block;
+  width: 100%;
+  margin-block: 12px;
+  padding: 12px;
+  border: none;
+  border-radius: var(--radius-control);
+  line-height: 1.6;
+  background: var(--subtle);
+  resize: none;
+}
+
+#feedback .feedback-actions {
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 20px;
+}
+
+#feedback a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-control);
+  text-decoration: none;
+  font-weight: 600;
+}
+
+#feedback a:hover {
+  background: var(--brand-hover);
+}
+
+#feedback [role="status"]:not(:empty) {
+  margin-top: 8px;
+}
+
+@media (max-width: 380px) {
+  #feedback .feedback-reasons {
+    flex-direction: column;
+  }
+}

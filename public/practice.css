@@ -1,5 +1,43 @@
-#practice:not(:empty) {
+#practice:has(> :not([hidden])) {
   margin-top: 16px;
+}
+
+#cardSummary, .card-pager, #report {
+  font-variant-numeric: tabular-nums;
+}
+
+.card-filters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 4px 0 8px;
+}
+
+.card-filters select {
+  min-width: 0;
+  height: 44px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control);
+  padding-inline: 8px;
+  color: inherit;
+  background: var(--card);
+  font: inherit;
+  cursor: pointer;
+}
+
+.card-filters select:hover {
+  border-color: var(--brand);
+}
+
+.card-pager {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 16px;
+}
+
+#notebook :focus {
+  scroll-margin-block-start: 80px;
 }
 
 .practice-row {
@@ -45,13 +83,16 @@
   resize: vertical;
 }
 
-#practiceSuggestion {
-  color: var(--success);
-  font-weight: 600;
+.practice-page h3 + p {
+  margin: 0;
 }
 
-.practice-page :focus {
-  scroll-margin-block-start: 80px;
+.practice-page :is(del, ins) {
+  color: var(--ink);
+  background: var(--selection-bg);
+  font-weight: 600;
+  text-decoration: underline var(--brand);
+  text-underline-offset: .2em;
 }
 
 .practice-ratings {
@@ -73,6 +114,46 @@
 }
 
 .practice-warning:not(:empty) {
+  position: sticky;
+  top: 44px;
+  background: var(--card);
   color: var(--error);
   margin-bottom: 12px;
+}
+
+#report h3 {
+  margin-top: 24px;
+  font-size: 1.0625rem;
+}
+
+#report > .primary {
+  margin-top: 12px;
+}
+
+#report ul {
+  margin: 8px 0 12px;
+  padding: 0;
+}
+
+#report li {
+  display: flex;
+  justify-content: space-between;
+  padding-block: 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+#report .report-hint {
+  margin-bottom: 4px;
+  color: var(--ink);
+}
+
+@media (max-width: 410px) {
+  .card-filters {
+    gap: 4px;
+  }
+
+  .card-filters select {
+    padding-inline: 2px;
+    font-size: .8125rem;
+  }
 }

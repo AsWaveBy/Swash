@@ -1,49 +1,22 @@
 import { getWordSuggestion } from './completion.js';
 import { DAILY_CALLS, MAX_BYTES, MAX_ISSUES, MAX_WORDS, inputError, wordCount } from './limits.js';
 import { newEssay, newLibrary, essayTitle } from './essay.js';
-import { openLibrary } from './library.js';
+import { openLibrary } from './library.js?v=1.3';
 import { receiveReview, editText, decide, undo, canUndo } from './actions.js';
 import { levels, scenes } from './scenes.js';
-import { setupBackup } from './backup.js';
-import { setupPractice } from './practice.js';
-import { setupExport } from './export.js';
+import { cardStatus } from './schedule.js';
 
 const $ = selector => document.querySelector(selector);
 const editor = $('#editor');
 const mirror = $('#editorMirror');
-const exampleText = `During my first chemistry experiment, I watched a clear liquid turn bright blue. I was so excited that I forgot to look at the clock.
+const preview = {
+  severity: 'error',
+  quote: "I didn't wrote down the time.",
+  replacement: "I didn't write down the time.",
+  message: "助动词“didn't”后应使用动词原形“write”。"
+};
 
-Later, our teacher asked how long the color change had taken. I didn't wrote down the time. Neither did my lab partner.
-
-We tried again. This time, my partner watched the liquid while I watched the clock.
-
-I still remember the color. For the exact time, I can just open my notebook.`;
-
-function newExample() {
-  const issues = [
-    {
-      severity: 'error',
-      quote: "I didn't wrote down the time.",
-      replacement: "I didn't write down the time.",
-      message: "助动词“didn't”后应使用动词原形“write”。"
-    }, {
-      severity: 'suggestion',
-      quote: 'For the exact time, I can just open my notebook.',
-      replacement: 'If I need the exact time, I can just open my notebook.',
-      message: '原句开头搭配略显生硬，改为条件句更自然，也能清楚表达需要准确时间时可查笔记。'
-    }
-  ];
-  for (const issue of issues) {
-    issue.start = exampleText.indexOf(issue.quote);
-    issue.end = issue.start + issue.quote.length;
-  }
-  const doc = newEssay(exampleText);
-  doc.title = 'My first chemistry experiment';
-  receiveReview(doc, exampleText, doc.version, issues);
-  return doc;
-}
-
-let example = newExample();
+let example;
 let current;
 let pending;
 let saveError = '';
@@ -70,7 +43,83 @@ const library = await openLibrary(message => {
 });
 const state = library.state;
 const activeEssay = () => state.essays.find(doc => doc.id === state.activeId);
-const source = id => state.essays.find(doc => doc.id === id);
+
+// A second click can supersede an import. Never open a stale dialog over another draft.
+let intent = 0;
+const modules = new Map();
+const styles = new Map();
+
+function loadStyle(name) {
+  if (!styles.has(name)) {
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = name + '.css?v=1.3';
+    styles.set(name, new Promise((resolve, reject) => {
+      link.onload = () => resolve();
+      link.onerror = () => {
+        styles.delete(name);
+        link.remove();
+        reject(new Error('stylesheet'));
+      };
+    }));
+    document.head.append(link);
+  }
+  return styles.get(name);
+}
+
+function load(name) {
+  if (!modules.get(name)) {
+    // Retry a failed request with a fresh URL, then reuse the successful module.
+    const retry = modules.has(name) ? '?retry=' + Date.now() : '';
+    modules.set(name, import('./' + name + '.js' + retry).catch(error => {
+      modules.set(name, null);
+      throw error;
+    }));
+  }
+  return modules.get(name);
+}
+
+async function openFeature(name, show, style) {
+  const request = ++intent;
+  try {
+    const [feature] = await Promise.all([load(name), style && loadStyle(style)]);
+    if (request === intent && !document.querySelector('dialog[open]')) show(feature);
+  } catch {
+    if (request === intent) notify('暂时无法打开，请检查网络后重试。仍可继续写作。');
+  }
+}
+
+let dueTimer;
+let refreshNotebook;
+
+function updateCount() {
+  clearTimeout(dueTimer);
+  const now = Date.now();
+  let due = 0;
+  let next = Infinity;
+  for (const card of state.cards) {
+    const status = cardStatus(card, now);
+    if (status === 'due') due++;
+    if (status === 'scheduled') next = Math.min(next, card.dueAt);
+  }
+  const count = $('#dueCount');
+  count.textContent = due;
+  count.setAttribute('aria-label', '现在可练 ' + due + ' 条');
+  $('#openCards').title = '现在可练 ' + due + ' 条';
+  if (Number.isFinite(next)) dueTimer = setTimeout(refreshDue, Math.min(next - now + 30, 86400000));
+}
+
+function refreshDue() {
+  updateCount();
+  if ($('#notebook').open) refreshNotebook?.();
+}
+
+window.addEventListener('pageshow', refreshDue);
+window.addEventListener('focus', refreshDue);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) refreshDue();
+});
+
 const cardsFor = doc => state.cards.filter(card => card.essayId === doc.id);
 
 for (const [key, choices] of Object.entries({ scene: scenes, level: levels })) {
@@ -116,23 +165,24 @@ function renderStats(submitting = false) {
   editor.setAttribute('aria-invalid', String(Boolean(invalid)));
   $('#copyDraft').disabled = !current.text;
   $('#openExport').disabled = !current.text.trim() && !current.review;
-  $('#clearDraft').disabled = !current.text && !current.review && !cardsFor(current).length;
+  $('#clearDraft').disabled = !current.text && !current.review && !state.cards.some(card => card.essayId === current.id);
   return code;
 }
 
-function renderDraft() {
+function renderDraft(typing = false) {
   $('#documentType').textContent = essayTitle(current);
   renderStats();
   renderMirror();
-  renderReview();
+  renderReview(typing);
 }
 
 function updateText(range) {
   if (current.text === editor.value) return;
+  intent++;
   editText(current, editor.value, range);
   if (!current.text.trim() && pending?.doc === current) pending.discarded = true;
-  if (current !== example) library.save();
-  renderDraft();
+  if (current !== example) library.saveEdit(current);
+  renderDraft(true);
 }
 
 let completion = '';
@@ -220,8 +270,18 @@ function issueElement(issue, preview = false) {
       }
       library.save();
       label();
+      updateCount();
       notify(previous ? '已从错题本移除' : '已加入错题本');
     });
+  }
+  if (!preview && current !== example) {
+    const feedback = document.createElement('button');
+    feedback.type = 'button';
+    feedback.className = 'flag-issue';
+    feedback.textContent = '这条建议有问题？';
+    feedback.setAttribute('aria-haspopup', 'dialog');
+    feedback.addEventListener('click', () => openFeature('feedback', m => m.openFeedback(), 'feedback'));
+    item.append(feedback);
   }
   if (preview || current.review.readOnly || issue.handled) {
     item.querySelector('.issue-actions').remove();
@@ -251,11 +311,18 @@ function handleIssue(issue, action) {
   if (!decide(current, issue, action)) return notify('原文已变动，请手动核对。');
   syncEditor();
   const remaining = document.querySelectorAll('#issueList .issue-apply');
-  (remaining[index] || remaining[index - 1] || $('#undo')).focus();
+  const next = remaining[index] || remaining[index - 1];
+  (next || (!$('#exampleNext').hidden ? $('#trySentence') : $('#undo'))).focus();
+  if (action === 'apply') {
+    const status = $('#reviewStatus');
+    status.classList.remove('accepted');
+    requestAnimationFrame(() => status.classList.add('accepted'));
+  }
   notify(action === 'apply' ? '已采纳' : '已跳过');
 }
 
 function syncEditor() {
+  intent++;
   const top = editor.scrollTop;
   editor.value = current.text;
   editor.scrollTop = top;
@@ -279,27 +346,43 @@ function reviewStatus(doc) {
   if (!review) return '尚未批改。提交后会在原文标出最多 ' + MAX_ISSUES + ' 处，并用中文解释修改理由。';
   if (review.readOnly) return '提交后正文有改动。当前稿尚未批改，上次反馈仅供对照。';
   const count = review.issues.filter(issue => !issue.handled).length;
-  if (count) return '还有 ' + count + ' 处待处理。你可以逐条决定怎么改。';
-  return review.issues.length ? '已处理全部建议。检查一下改好的作文，就可以复制全文了。'
+  if (count) {
+    const errors = review.issues.filter(issue => !issue.handled && issue.severity === 'error').length;
+    const parts = [];
+    if (errors) parts.push(errors + ' 处明确错误');
+    if (count > errors) parts.push((count - errors) + ' 处可选表达');
+    return parts.join('，') + '。逐条看看怎么改。';
+  }
+  if (doc === example) return '两处建议都看完了。试试把刚学的规则用在新句子里。';
+  return review.issues.length ? '已处理 ' + review.issues.length + ' 处建议。对照原稿，再复制全文。'
     : '本次批改没有发现明显问题。';
 }
 
-function renderReview() {
+let renderedIssues;
+function renderReview(typing = false) {
   const { review, note } = current;
   const issues = review?.issues || [];
-  const open = issues.filter(issue => !issue.handled);
-  const handled = issues.filter(issue => issue.handled);
+
   const status = $('#reviewStatus');
   status.classList.toggle('error', Boolean(note));
   const message = reviewStatus(current);
   if (status.textContent !== message) status.textContent = message;
+  status.classList.toggle('pending', pending?.doc === current && !pending.discarded);
+  $('#undo').hidden = !canUndo(current);
+  // Typing can move offsets without changing any visible advice or bookmark.
+  const signature = [review?.readOnly, ...issues.map(issue => issue.handled)].join('|');
+  if (typing && signature === renderedIssues) return;
+  renderedIssues = signature;
+  const open = issues.filter(issue => !issue.handled);
+  const handled = issues.filter(issue => issue.handled);
+  if (open.length && !typing) clearTrial();
+  $('#exampleNext').hidden = current !== example || open.length > 0 || $('#trial').hasChildNodes();
   $('#issueList').replaceChildren(...open.map(issue => issueElement(issue)));
   $('#processedList').replaceChildren(...handled.map(issue => issueElement(issue)));
   $('#processed').hidden = !handled.length;
   $('#processedLabel').textContent = '已处理 ' + handled.length + ' 处';
   $('#copyReview').hidden = !issues.length;
   $('#compare').hidden = !review;
-  $('#undo').hidden = !canUndo(current);
   $('#preview').hidden = Boolean(review || pending?.doc === current);
 }
 
@@ -313,6 +396,8 @@ function goToReview() {
 }
 
 function showDocument(next) {
+  intent++;
+  clearTrial();
   current = next;
   const personal = current !== example;
   showCompletion();
@@ -331,38 +416,65 @@ function showDocument(next) {
   $('#clearDraft').hidden = !personal;
   $('#resetExample').hidden = personal;
   $('#exampleFooter').hidden = personal;
+  $('#returnDraft').textContent = activeEssay().text.trim() ? '继续我的草稿' : '写自己的作文';
   $('#processed').open = false;
   renderSaveStatus();
   renderDraft();
 }
 
-function switchDocument() {
-  if (current === example) {
-    const url = new URL(location.href);
-    url.searchParams.delete('example');
-    history.replaceState(null, '', url);
-    showDocument(activeEssay());
-    if (!quota) refreshStatus();
-  } else showDocument(example);
-  $('#documentType').focus();
+function clearTrial() {
+  $('#trial').replaceChildren();
+  $('#trial').hidden = true;
 }
 
-$('#exampleButton').addEventListener('click', switchDocument);
-$('#openExample').addEventListener('click', switchDocument);
+function resetExample() {
+  const url = new URL(location.href);
+  url.searchParams.delete('practice');
+  history.replaceState(null, '', url);
+  openExample(false, true);
+}
+
+function startTrial() {
+  openFeature('trial', ({ showTrial }) => {
+    $('#toast').textContent = '';
+    $('#exampleNext').hidden = true;
+    showTrial({
+      root: $('#trial'), onReturn: returnToDraft, onReset: resetExample,
+      returnLabel: $('#returnDraft').textContent
+    });
+  }, 'prompts');
+}
+
+function openExample(practice = false, reset = false) {
+  return openFeature('example', ({ newExample }) => {
+    if (!example || reset) example = newExample(preview);
+    if (practice) {
+      const [error, suggestion] = example.review.issues;
+      decide(example, error, 'apply');
+      decide(example, suggestion, 'skip');
+    }
+    showDocument(example);
+    if (practice) startTrial();
+    else $('#documentType').focus();
+  });
+}
+
+function returnToDraft() {
+  const url = new URL(location.href);
+  url.searchParams.delete('example');
+  url.searchParams.delete('practice');
+  history.replaceState(null, '', url);
+  showDocument(activeEssay());
+  if (!quota) refreshStatus();
+  editor.focus();
+}
+
+$('#exampleButton').addEventListener('click', () => current === example ? returnToDraft() : openExample());
+$('#openExample').addEventListener('click', () => openExample());
 $('#jumpToReview').addEventListener('click', goToReview);
-$('#resetExample').addEventListener('click', () => {
-  example = newExample();
-  showDocument(example);
-  $('#documentType').focus();
-});
-
-function button(text, onClick) {
-  const el = document.createElement('button');
-  el.type = 'button';
-  el.textContent = text;
-  el.addEventListener('click', onClick);
-  return el;
-}
+$('#resetExample').addEventListener('click', resetExample);
+$('#trySentence').addEventListener('click', startTrial);
+$('#returnDraft').addEventListener('click', returnToDraft);
 
 function selectEssay(doc) {
   state.activeId = doc.id;
@@ -382,9 +494,10 @@ async function commitRemoval(next) {
   document.body.inert = false;
   $('#library').close();
   if (!saved) {
-    window.alert('未能确认删除结果。' + saveError);
+    window.alert(saveError || '未能确认删除结果，请先复制需要的内容，再刷新核对。');
     return;
   }
+  updateCount();
   showDocument(activeEssay());
   editor.focus();
 }
@@ -416,140 +529,92 @@ function progress(doc) {
   return doc.review.issues.length ? '已处理' : '已批改';
 }
 
-function renderLibrary() {
-  $('#essays').replaceChildren(...recentEssays().map(doc => {
-    const row = document.createElement('div');
-    row.className = 'essay-row';
-    const open = button(essayTitle(doc), () => selectEssay(doc));
-    if (doc === current) open.setAttribute('aria-current', 'true');
-    const meta = document.createElement('span');
-    const time = new Date(doc.updatedAt).toLocaleString('zh-CN', { dateStyle: 'short', timeStyle: 'short' });
-    meta.textContent = (doc === current ? '当前 · ' : '') + time + ' · ' + progress(doc);
-    open.append(meta);
-    const rename = button('改名', () => {
-      const name = window.prompt('作文标题（最多 48 个字，留空则用正文开头）', essayTitle(doc));
-      if (name === null) return;
-      doc.title = Array.from(name.trim()).slice(0, 48).join('');
-      doc.updatedAt = Date.now();
-      library.save();
-      renderLibrary();
-      $('#essays button').focus();
-      if (doc === current) $('#documentType').textContent = essayTitle(doc);
-    });
-    const remove = button('删除', () => removeEssay(doc, false));
-    remove.className = 'danger';
-    row.append(open, rename, remove);
-    return row;
-  }));
-}
+let renderLibrary;
+let backupReady = false;
 
-$('#openLibrary').addEventListener('click', () => {
+$('#openLibrary').addEventListener('click', () => openFeature('documents', ({ setupDocuments }) => {
+  renderLibrary ??= setupDocuments({
+    library, current: () => current, progress, selectEssay, removeEssay
+  });
   $('#backupStatus').textContent = '';
   renderLibrary();
   $('#library').showModal();
-});
-$('#newEssay').addEventListener('click', () => {
+  if (backupReady) return;
+  const controls = [$('#importLibrary'), $('#exportLibrary')];
+  for (const button of controls) button.disabled = true;
+  load('backup').then(({ setupBackup }) => {
+    if (backupReady) return;
+    setupBackup({ library, notify, onImported() {
+      updateCount();
+      if ($('#library').open) renderLibrary();
+      renderReview();
+    } });
+    backupReady = true;
+    for (const button of controls) button.disabled = false;
+  }).catch(() => {
+    $('#backupStatus').textContent = '备份功能未加载，请联网后重新打开「我的作文」。';
+  });
+}));
+
+function createEssay(title = '') {
   const doc = newEssay();
+  if (title) {
+    doc.title = title;
+    doc.scene = current.scene;
+    doc.level = current.level;
+  }
   state.essays.unshift(doc);
   selectEssay(doc);
-});
+}
+
+$('#newEssay').addEventListener('click', () => createEssay());
+$('#openChallenge').addEventListener('click', () => openFeature('challenge', ({ openChallenge }) => {
+  openChallenge({ onStart: createEssay, level: current.level || 'intermediate' });
+}, 'prompts'));
 $('#clearDraft').addEventListener('click', () => removeEssay(current, true));
 $('#erase').addEventListener('click', () => {
   if (!window.confirm('清除这个浏览器里的全部作文、原稿、改稿、反馈和错题？清除后无法恢复，批改额度不会重置。')) return;
   commitRemoval(newLibrary());
 });
 
-setupBackup({ library, notify, onImported: renderLibrary });
-const refreshPractice = setupPractice({ library, notify, renderCards });
-setupExport(() => current);
-$('#openExport').addEventListener('click', () => {
+let exportReady = false;
+$('#openExport').addEventListener('click', () => openFeature('export', ({ setupExport }) => {
+  if (!exportReady) setupExport(() => current);
+  exportReady = true;
   $('#exportWord').disabled = $('#exportMarkdown').disabled = $('#printEssay').disabled = !current.text.trim();
   $('#printReport').disabled = !current.review;
   $('#exportOptions').showModal();
-});
+}));
 
-function renderCards() {
-  const count = state.cards.filter(card => !card.mastered).length;
-  $('#cardSummary').textContent = state.cards.length
-    ? '共 ' + state.cards.length + ' 条，' + count + ' 条待复习。'
-    : '批改后，点建议旁的「收藏」，就能在这里复习原句、改法和原因。';
-  $('#cards').replaceChildren(...state.cards.map((card, i) => {
-    const item = feedbackElement(card);
-    item.querySelector('.bookmark').remove();
-    const origin = document.createElement('p');
-    origin.textContent = '来自「' + essayTitle(source(card.essayId)) + '」';
-    const mastered = button(card.mastered ? '已掌握' : '标记已掌握', () => {
-      card.mastered = !card.mastered;
-      delete card.stage;
-      delete card.dueAt;
-      library.save();
-      renderCards();
-      $('#cards').children[i].querySelector('button').focus();
-    });
-    mastered.setAttribute('aria-pressed', String(card.mastered));
-    const remove = button('移除', () => {
-      state.cards.splice(i, 1);
-      library.save();
-      renderCards();
-      ($('#cards').children[i]?.querySelector('button') || $('#cardsTitle')).focus();
-    });
-    item.querySelector('.issue-actions').replaceChildren(mastered, remove);
-    item.querySelector('p').after(origin);
-    return item;
-  }));
-  refreshPractice();
+function openCards() {
+  openFeature('notebook', ({ openNotebook }) => {
+    refreshNotebook = openNotebook({ library, notify, feedbackElement, onChange: updateCount });
+  }, 'practice');
 }
 
-$('#openCards').addEventListener('click', () => {
-  renderCards();
-  $('#notebook').showModal();
+$('#openCards').addEventListener('click', openCards);
+$('#notebook').addEventListener('close', () => {
+  if ($('#notebook').open) return;
+  refreshNotebook = undefined;
+  renderReview();
 });
-$('#notebook').addEventListener('close', renderReview);
+$('#openReport').addEventListener('click', () => openFeature('report', ({ openReport }) => {
+  openReport({ state, onPractice: openCards, onExample: () => openExample() });
+}, 'practice'));
+
 for (const close of document.querySelectorAll('[data-close]')) {
   close.addEventListener('click', () => close.closest('dialog').close());
 }
 
-// Match words in order so repeated phrases are compared in context. Limit work
-// for unusually large local edits (the personal editor itself has no size cap).
-function compareDrafts(before, after) {
-  const left = $('#original');
-  const right = $('#revised');
-  left.textContent = before;
-  right.textContent = after;
-  if (before === after) return '两份正文相同。';
-  if (before.length + after.length > 30000) return '改动较长，请直接对照两份正文。';
-  const tokenize = text => text.match(/[\p{L}\p{N}’']+|\s+|./gu) || [];
-  const a = tokenize(before);
-  const b = tokenize(after);
-  if ((a.length + 1) * (b.length + 1) > 4000000) return '改动较长，请直接对照两份正文。';
-  const lengths = Array.from({ length: a.length + 1 }, () => new Uint16Array(b.length + 1));
-  for (let i = a.length - 1; i >= 0; i--) {
-    for (let j = b.length - 1; j >= 0; j--) {
-      lengths[i][j] = a[i] === b[j] ? 1 + lengths[i + 1][j + 1]
-        : Math.max(lengths[i + 1][j], lengths[i][j + 1]);
-    }
-  }
-  left.replaceChildren();
-  right.replaceChildren();
-  let i = 0;
-  let j = 0;
-  while (i < a.length || j < b.length) {
-    if (a[i] === b[j]) {
-      left.append(a[i++]);
-      right.append(b[j++]);
-      continue;
-    }
-    const remove = j === b.length || (i < a.length && lengths[i + 1][j] >= lengths[i][j + 1]);
-    const mark = document.createElement(remove ? 'del' : 'ins');
-    mark.textContent = remove ? a[i++] : b[j++];
-    (remove ? left : right).append(mark);
-  }
-  return '原稿标出删去的内容，当前稿标出新增的内容。';
-}
-
-$('#compare').addEventListener('click', () => {
-  $('#compareSummary').textContent = compareDrafts(current.review.original, current.text);
+$('#compare').addEventListener('click', () => openFeature('diff', ({ compareText }) => {
+  $('#compareSummary').textContent = compareText(current.review.original, current.text, $('#original'), $('#revised'));
   $('#comparison').showModal();
+}));
+$('#comparison').addEventListener('close', () => {
+  if ($('#comparison').open) return;
+  $('#original').replaceChildren();
+  $('#revised').replaceChildren();
+  $('#compareSummary').textContent = '';
 });
 
 async function copy(text, success) {
@@ -575,9 +640,20 @@ function formatReview(issues) {
 
 $('#copyDraft').addEventListener('click', () => copy(current.text, '已复制全文'));
 $('#copyReview').addEventListener('click', () => copy(formatReview(current.review.issues), '已复制批改建议'));
-$('#themeButton').addEventListener('click', event => {
-  const dark = document.body.classList.toggle('dark');
-  event.currentTarget.setAttribute('aria-pressed', String(dark));
+const systemTheme = matchMedia('(prefers-color-scheme: dark)');
+let theme;
+try { theme = localStorage.getItem('swash-theme'); } catch { /* Use the system setting. */ }
+function renderTheme() {
+  const dark = theme === 'dark' || (theme !== 'light' && systemTheme.matches);
+  document.body.classList.toggle('dark', dark);
+  $('#themeButton').setAttribute('aria-pressed', String(dark));
+}
+renderTheme();
+systemTheme.addEventListener('change', renderTheme);
+$('#themeButton').addEventListener('click', () => {
+  theme = document.body.classList.contains('dark') ? 'light' : 'dark';
+  renderTheme();
+  try { localStorage.setItem('swash-theme', theme); } catch { /* Session only. */ }
 });
 
 const errors = {
@@ -742,12 +818,23 @@ window.addEventListener('online', refreshStatus);
 $('#reviewDraft').addEventListener('click', reviewDraft);
 $('#wordLimit').textContent = MAX_WORDS;
 $('#counter').title = '每篇最多 ' + MAX_WORDS + ' 个英文单词，且不超过 ' + MAX_BYTES + ' 字节。';
-$('#previewIssue').append(issueElement(example.review.issues[0], true));
-showDocument(new URL(location.href).searchParams.get('example') === '1' ? example : activeEssay());
+$('#previewIssue').append(issueElement(preview, true));
+updateCount();
+const params = new URL(location.href).searchParams;
+if (params.get('example') === '1') {
+  await openExample(params.get('practice') === '1');
+  if (!current) {
+    returnToDraft();
+    $('#exampleButton').textContent = '示例未加载，重试';
+    notify('示例加载失败，当前是你的作文。可在顶栏重试。');
+  }
+} else showDocument(activeEssay());
 editor.disabled = false;
 refreshStatus();
 
 if ('serviceWorker' in navigator && window.isSecureContext) {
   navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
-    .catch(() => notify('本次无法启用离线访问，联网使用不受影响。'));
+    .catch(() => {
+      if (!$('#toast').textContent) notify('本次无法启用离线访问，联网使用不受影响。');
+    });
 }

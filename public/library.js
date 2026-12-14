@@ -28,6 +28,7 @@ export async function openLibrary(onStatus) {
   let legacy = null;
   let blocked = '';
   let dirty = false;
+  let editSpan;
 
   function warn(event) {
     event.preventDefault();
@@ -42,12 +43,37 @@ export async function openLibrary(onStatus) {
     return !blocked;
   }
 
+  function persist(raw) {
+    localStorage.setItem(key, raw);
+    const verified = localStorage.getItem(key);
+    if (verified !== raw) throw new Error();
+    stored = verified;
+  }
+
   function write(value) {
+    editSpan = undefined;
     const raw = JSON.stringify(value);
     if (!validLibrary(JSON.parse(raw))) throw new Error();
-    localStorage.setItem(key, raw);
-    if (localStorage.getItem(key) !== raw) throw new Error();
-    stored = raw;
+    persist(raw);
+    if (value.retiring) return;
+    // Locate the complete, unique JSON object only after a verified full write.
+    // Remember offsets, never a second copy of the essays or cards.
+    const doc = value.essays.find(item => item.id === value.activeId);
+    const encoded = JSON.stringify(doc);
+    const start = raw.indexOf(encoded);
+    if (start >= 0 && start === raw.lastIndexOf(encoded)) {
+      editSpan = { doc, start, end: start + encoded.length };
+    }
+  }
+
+  function writeEdit({ doc, start, end }) {
+    // Only this essay can have changed. Its ID and all previously validated
+    // references are unchanged. Keep the exact verified bytes on both sides.
+    const encoded = JSON.stringify(doc);
+    const changed = { schema: state.schema, activeId: state.activeId, essays: [JSON.parse(encoded)], cards: [] };
+    if (!validLibrary(changed)) throw new Error();
+    persist(stored.slice(0, start) + encoded + stored.slice(end));
+    editSpan.end = start + encoded.length;
   }
 
   function commit(next = state) {
@@ -60,7 +86,8 @@ export async function openLibrary(onStatus) {
       if (localStorage.getItem(draftKey) !== null) throw new Error();
       draft = legacy = null;
     }
-    write({ ...next, legacy });
+    if (next === state && editSpan && editSpan.doc.id === state.activeId) writeEdit(editSpan);
+    else write({ ...next, legacy });
     if (next !== state) Object.assign(state, next);
     dirty = false;
     window.removeEventListener('beforeunload', warn);
@@ -68,7 +95,10 @@ export async function openLibrary(onStatus) {
     return true;
   }
 
-  async function save(next) {
+  async function save(next, edited) {
+    // Invalidate before requesting the lock. Even an earlier queued keystroke
+    // must commit subsequent bookmarks, reviews and other non-typing changes.
+    if (!edited || editSpan?.doc !== edited) editSpan = undefined;
     // A confirmed removal must not replace essays imported while waiting for the lock.
     const before = next && JSON.stringify(state);
     dirty = true;
@@ -179,5 +209,5 @@ export async function openLibrary(onStatus) {
     if (!document.hidden) check();
     else if (dirty && !blocked) save();
   });
-  return { state, save, append };
+  return { state, save, saveEdit: doc => save(undefined, doc), append };
 }

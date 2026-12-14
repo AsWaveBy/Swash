@@ -5,6 +5,7 @@
   <p><a href="https://aswaveby.com/zh/">Aswaveby</a> 出品的英语写作教练。Swash 通读全文后标出问题，改哪一句由你决定。</p>
   <p>
     <a href="https://swash.aswaveby.com/?example=1"><strong>试改范文</strong></a>
+    · <a href="https://swash.aswaveby.com/?example=1&amp;practice=1">练一句</a>
     · <a href="https://swash.aswaveby.com/">改自己的作文</a>
     · <a href="#run">本地运行</a>
     · <a href="README.md">English</a>
@@ -14,7 +15,7 @@
       <source media="(max-width: 540px) and (prefers-reduced-motion: reduce)" srcset="docs/assets/swash-mobile.png" />
       <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/swash-review.png" />
       <source media="(max-width: 540px)" srcset="docs/assets/swash-mobile.gif" />
-      <img src="docs/assets/swash-review.gif" width="1060" alt="Swash 用中文解释为什么 didn't wrote 应改为 didn't write。作者采纳语法修改，跳过可选建议，再对照原稿。" />
+      <img src="docs/assets/swash-review.gif" width="1060" alt="作者采纳建议，把 didn't wrote 改成 didn't write，跳过可选表达，再换一句练习同一条规则。" />
     </picture>
   </a>
   <p><a href="https://swash.aswaveby.com/?example=1">试改这篇范文</a> · 免注册，不占额度 · <a href="docs/assets/swash-mobile.gif">手机动图</a> · <a href="docs/assets/swash-review.png">静态图</a></p>
@@ -30,23 +31,28 @@
 - **回看自己的进步**　在「我的作文」里切换和管理多篇文章。「对照原稿」会标出上次提交的原文与当前稿之间的差异。
 - **留到下次再练**　把自己作文里的建议收藏到「错题本」，随时回看原句、改法、理由和出处。范文的两条建议仅供演示，不会写进你的学习记录。
 
-## 下次遇到同一句，你会怎么写？
+## 换一句，你会怎么改？
 
-*I look forward to hear from you.* 这里的 *to* 后面该用什么形式？在错题本里先自己改一遍，再看参考答案和中文讲解。按记忆情况安排下次复习，已掌握的句子可以退出练习。
+*She didn't went to school.* 哪个词需要改？处理完范文里的两条建议，点「换一句试试」，也可以[直接练这一题](https://swash.aswaveby.com/?example=1&practice=1)。先写出你的改法，再点「查看参考」看参考句和中文讲解。
 
 <p align="center">
-  <picture>
-    <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/swash-practice.png" />
-    <img src="docs/assets/swash-practice.gif" width="590" alt="深色模式下，把 hear 改成 hearing，查看介词 to 后接动名词的解释，再标记为已掌握。" />
-  </picture>
+  <a href="https://swash.aswaveby.com/?example=1&amp;practice=1">
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/swash-practice.png" />
+      <img src="docs/assets/swash-practice.gif" width="590" alt="深色模式下，写出 She didn't go to school，再看中文讲解，弄懂为什么 didn't 后要用动词原形 go。" />
+    </picture>
+  </a>
 </p>
 
-演示使用一封虚构邮件，也可以[查看静态图](docs/assets/swash-practice.png)。练习在本机完成，不调用模型，也不占批改额度。
+范文和试练都在浏览器里完成，不改动你的草稿，不占批改额度，退出后不保留答案。也可以[查看静态图](docs/assets/swash-practice.png)。
 
 ## 从写作到交稿
 
 | 你想做什么 | 在哪里操作 |
 | --- | --- |
+| 找个题目开写 | 「每日挑战」每天提供初、中、高级各一道题，附建议篇幅。选好题目，点「开始写作」才会新建作文，原稿照常保留。 |
+| 复习一道错题 | 「错题本」旁的数字是现在可练的条数。展开收藏可按类别筛选。练习时，高亮标出你的改写和参考句用词不同的地方，改法可以不止一种。根据自评，10 分钟或 1、3、7 天后再练，也可以标为已掌握。 |
+| 决定接下来练什么 | 「学习报告」统计本浏览器里非空作文的篇数、当前稿的总词数和到期、已掌握的卡片数。报告按类别汇总收藏的明确错误，另列可选表达，点一下就能去复习。 |
 | 针对考试或邮件练习 | 每篇可选通用、四级、六级、雅思、学术、商务邮件或日常交流，并按初、中、高级调整讲解。考试场景不提供官方评分。 |
 | 换电脑接着写 | 在「我的作文」下载或导入 JSON 备份。合并时保留已有作文和本机错题进度，冲突稿另存。 |
 | 交作业或保存反馈 | 「导出」支持 Markdown 和 Word 可打开的 RTF。当前稿和批改报告都可以打印或通过系统打印窗口另存为 PDF。 |
@@ -70,6 +76,8 @@
 在线版的 AI 功能仅限手动批改。只有点 **批改这篇**，Swash 才会把当前作文全文、所选写作场景和英语水平通过 Cloudflare AI Gateway 交给 [Cloudflare Workers AI](https://developers.cloudflare.com/workers-ai/platform/data-usage/) 处理。每次提交只发送一次，不会自动重试。输入、单词补全、切换或恢复作文、采纳建议和复习错题都在浏览器内完成。
 
 Swash 用本站设置的短期 Cookie 和每日匿名计数来限制用量，不采集设备指纹，不把正文或批改结果存进服务端数据库。Swash 和网关都不会缓存正文或批改结果，也不会将它们写入日志。请避免提交敏感内容。
+
+如果改法偏离了你的原意，点建议旁的「这条建议有问题？」。选好原因后，可以预览、复制或打开邮件草稿。邮件正文只填入所选原因，不附作文和批改内容。是否发送，由你在邮箱里决定。
 
 共用同一浏览器用户的人也能看到作文、反馈和错题。离开共享设备前，或看到无法保存的提示时，请先复制要保留的内容。**清空草稿** 或删除作文时，会同时移除该篇的反馈和收藏。点 **清除全部学习数据** 会移除本浏览器里的全部作文、反馈和错题。清除学习数据不会重置额度。已下载的文件仍会保留。备份含有明文作文和反馈，请妥善保管。
 
