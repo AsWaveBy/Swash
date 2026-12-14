@@ -1,183 +1,116 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="Swash is a context-aware English writing workspace with completion, review and Chinese explanations. A project by Aswaveby." />
+    <meta name="description" content="用 Swash 练习英语写作。粘贴英文短文，阅读中文讲解，逐条决定怎么改。免费公测，无需注册。" />
     <meta name="theme-color" content="#0067CE" />
-    <title>Swash</title>
+    <title>Swash · 英语作文批改</title>
     <link rel="icon" href="logo.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="styles.css" />
+    <script type="module" src="app.js"></script>
   </head>
   <body>
-    <div class="app-shell">
-      <header class="topbar">
-        <a class="brand" href="#" aria-label="Swash home"><img class="brand-mark" src="logo.svg" alt="" /><span>Swash</span></a>
-        <div class="draft-state"><span class="saved-dot"></span><span id="saveStatus">Saved in this browser</span></div>
-        <div class="top-actions">
-          <button class="share-button" id="shareButton" type="button" title="Copy a link to Swash">Share</button>
-          <button class="coach-toggle" id="coachToggle" type="button" aria-controls="writingCoach" aria-expanded="true">Coach</button>
-          <button class="icon-btn" id="themeButton" type="button" aria-label="Toggle dark mode" title="Toggle theme"><svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" /></svg><svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" /></svg></button>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <span class="brand"><img src="logo.svg" alt="" width="32" height="32" />Swash</span>
+        <span class="beta">免费公测</span>
+        <button id="exampleButton" type="button" class="secondary">试试示例</button>
+        <button id="themeButton" type="button" aria-label="深色模式" aria-pressed="false" title="切换明暗模式">
+          <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" /></svg>
+          <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" /></svg>
+        </button>
+      </div>
+    </header>
+    <main>
+      <section class="workspace" aria-labelledby="documentType">
+        <div class="heading">
+          <h1 id="documentType" tabindex="-1">我的英语作文</h1>
+          <span id="saveStatus"></span>
         </div>
-      </header>
-
-      <main>
-        <aside class="left-panel">
-          <button class="new-letter" id="newDraftButton" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg> New draft</button>
-          <nav class="draft-nav" aria-label="Documents">
-            <p class="nav-label">Workspace</p>
-            <button class="nav-item active" id="draftsNav" type="button"><span>Drafts</span><span class="count" id="draftCount">1</span></button>
-            <button class="nav-item" id="finishedNav" type="button"><span>Finished</span><span class="count" id="finishedCount">0</span></button>
-          </nav>
-
-          <div class="writing-settings">
-            <div class="section-title"><span>Writing settings</span></div>
-            <label for="format">Format</label>
-            <select id="format">
-              <option value="letter">Letter or email</option>
-              <option value="essay">School essay</option>
-              <option value="message">Message</option>
-            </select>
-            <label for="relationship">Audience</label>
-            <select id="relationship">
-              <option value="friend">A friend</option>
-              <option value="teacher">A teacher</option>
-              <option value="colleague">A colleague</option>
-              <option value="general">General reader</option>
-            </select>
-            <label>My English</label>
-            <div class="segmented" id="level" role="group" aria-label="English level">
-              <button type="button" data-level="simple">Simple</button>
-              <button type="button" class="selected" data-level="natural">Natural</button>
-              <button type="button" data-level="advanced">Advanced</button>
-            </div>
-            <label>Completion</label>
-            <div class="segmented completion-level" id="completionMode" role="group" aria-label="Completion level">
-              <button type="button" class="selected" data-completion="auto">Auto</button>
-              <button type="button" data-completion="word">Word</button>
-              <button type="button" data-completion="phrase">Phrase</button>
-              <button type="button" data-completion="sentence">Sentence</button>
-            </div>
-            <label for="tone">Tone</label>
-            <select id="tone">
-              <option value="warm">Warm and friendly</option>
-              <option value="clear">Clear and direct</option>
-              <option value="formal">Polite and formal</option>
-            </select>
-          </div>
-
-        </aside>
-
-        <section class="workspace">
-          <div class="compose-view" id="composeView">
-          <div class="letter-heading">
-            <div><span class="eyebrow" id="documentType">Draft letter</span><input class="title-input" id="title" value="A letter to an old friend" aria-label="Document title" /></div>
-            <div class="more-menu-wrap">
-              <button class="more-btn" id="moreButton" type="button" aria-label="More actions" title="More actions" aria-expanded="false" aria-controls="documentMenu"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.2" /><circle cx="12" cy="12" r="1.2" /><circle cx="19" cy="12" r="1.2" /></svg></button>
-              <div class="document-menu hidden" id="documentMenu" role="menu">
-                <button type="button" role="menuitem" data-doc-action="review">Review now</button>
-                <button type="button" role="menuitem" data-doc-action="copy">Copy draft</button>
-                <button type="button" role="menuitem" data-doc-action="download">Download .txt</button>
-                <button class="danger" type="button" role="menuitem" data-doc-action="clear">Clear draft</button>
-              </div>
-            </div>
-          </div>
-
-          <div class="address-fields" id="addressFields">
-            <label><span>To</span><input id="recipient" type="email" value="emma@example.com" placeholder="recipient@example.com" aria-label="To, recipient email address" /></label>
-            <label class="subject-row"><span>Subject</span><input id="subject" type="text" value="Greetings from Shanghai" aria-label="Subject" /><button class="field-action" id="polishSubject" type="button">Polish 润色</button></label>
-          </div>
-
+        <p id="saveError" class="error" role="alert"></p>
+        <div class="paper">
           <div class="editor-tools">
-            <span>Select text or place the cursor in a sentence</span>
-            <button id="polishText" type="button">Polish 正文润色</button>
-            <button id="explainText" type="button">Explain 解释</button>
-            <button id="simplifyText" type="button">Simplify 简化</button>
+            <span id="counter"><strong id="wordCount">0</strong> / <span id="wordLimit"></span> 词</span>
+            <button id="copyDraft" type="button">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="3" /><path d="M15 5a2 2 0 0 0-2-2H6a3 3 0 0 0-3 3v7a2 2 0 0 0 2 2" /></svg>
+              复制全文
+            </button>
+            <button id="clearDraft" type="button">清空草稿</button>
+            <button id="resetExample" type="button" hidden>重置示例</button>
           </div>
-
-          <div class="assist-result hidden" id="assistResult" aria-live="polite">
-            <div class="assist-head"><strong id="assistTitle">Writing help</strong><button id="closeAssist" type="button" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg></button></div>
-            <div id="assistContent"></div>
+          <div class="editor-wrap">
+            <div id="editorMirror" aria-hidden="true"><span id="mirrorText"></span><span id="ghostText"></span></div>
+            <textarea id="editor" lang="en" spellcheck="false" autocomplete="off" autocorrect="off" wrap="soft"
+              aria-label="英语作文正文" aria-describedby="counter shortcuts inputError"
+              placeholder="在这里写作，或粘贴一篇英语短文…" disabled></textarea>
           </div>
-
-          <div class="editor-wrap" id="editorWrap">
-            <div class="editor-mirror" id="editorMirror" aria-hidden="true"><span id="mirrorText"></span><span class="ghost-text" id="ghostText"></span></div>
-            <textarea id="editor" spellcheck="true" wrap="soft" aria-label="Document body" aria-describedby="reviewStatus">Hi Emma,
-
-It was so lovely to receive your last letter. I was happy to hear about your new apartment and the little garden you have started.
-
-Life here has been busy, but in a good way. Last weekend, I</textarea>
-            <div class="autocomplete-status hidden" id="autocompleteStatus" aria-live="polite"><span id="suggestionKind">Sentence</span> suggestion <kbd>Tab</kbd></div>
-            <div class="model-thinking hidden" id="modelThinking"><span></span> Thinking</div>
-            <button class="suggestion-bar hidden" id="suggestionBar" type="button"><span><b id="barKind">Suggestion</b><span id="barText"></span></span><kbd>Tab to accept</kbd></button>
+          <div class="completion">
+            <span id="shortcuts"><kbd>Tab</kbd> 补全单词 <kbd>Esc</kbd> 忽略</span>
+            <button id="suggestionBar" type="button" tabindex="-1" hidden>补全为 <b id="barText" lang="en"></b></button>
           </div>
-
+        </div>
+        <p id="inputError" class="error" role="alert"></p>
+        <div id="submission">
           <div class="editor-footer">
-            <span><strong id="wordCount">0</strong> words</span>
-            <span class="shortcut"><kbd>Tab</kbd> accept <kbd>Esc</kbd> dismiss</span>
-            <button class="send-button" id="finishButton" type="button">Finish draft <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg></button>
-          </div>
-          </div>
-
-          <section class="archive-view hidden" id="finishedView" aria-labelledby="finishedViewTitle">
-            <header class="archive-heading">
-              <div><span class="eyebrow">Document archive</span><h1 id="finishedViewTitle">Finished documents</h1></div>
-              <button class="archive-new" id="archiveNewDraft" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg> New draft</button>
-            </header>
-            <div class="finished-list" id="finishedList"></div>
-          </section>
-        </section>
-
-        <aside class="coach-panel" id="writingCoach">
-          <div class="coach-head"><div class="coach-title"><strong>Writing coach</strong><span class="connection-state" id="connectionState"><i></i> Checking model</span></div><button class="icon-btn" id="closeCoach" type="button" aria-label="Close writing coach"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg></button></div>
-          <div class="coach-tabs" role="tablist"><button class="active" type="button" data-coach-tab="coach">Coach</button><button type="button" data-coach-tab="chat">Ask AI</button></div>
-          <div id="coachView">
-          <div class="score-block"><div class="score-label"><span>Writing flow</span><strong id="flowLabel">Not reviewed yet</strong></div><div class="score-bar"><span id="flowBar"></span></div><p id="flowNote">Pause for a moment, or press Review to check this version.</p></div>
-          <div class="insights">
-            <div class="review-heading"><p class="nav-label">Live review <span id="reviewCount"></span></p><button id="reviewDraft" type="button">Review</button></div>
-            <p class="review-status" id="reviewStatus">Pause after writing and the coach will review the draft.</p>
-            <p class="intent-note hidden" id="intentNote"></p>
-            <div id="issueList"><div class="insight"><span class="insight-mark green"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg></span><span><strong>No issues yet</strong><small>Keep writing and the coach will review your draft.</small></span></div></div>
-          </div>
-          <div class="phrase-bank">
-            <div class="section-title"><span>Useful phrases</span><button id="refreshPhrases" type="button" aria-label="Refresh phrases" title="Refresh phrases"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8" /><path d="M21 3v5h-5" /></svg></button></div>
-            <div id="phraseList"></div>
-          </div>
-          </div>
-          <div class="chat-view hidden" id="chatView">
-            <div class="chat-messages" id="chatMessages"><div class="chat-message assistant">你可以用中文问我当前草稿里的表达、语气或语法。选中一段文字后提问，我会重点解释那一段。</div></div>
-            <div class="chat-prompts">
-              <button type="button" data-chat-prompt="这句话是什么意思？请用简单中文解释。">解释选中内容</button>
-              <button type="button" data-chat-prompt="请把选中的内容改得更自然，但不要太难。">自然一点</button>
-              <button type="button" data-chat-prompt="请指出当前草稿里最需要修改的一处，并解释原因。">检查草稿</button>
+            <div class="allowance">
+              <div id="quota" role="status">正在查询今日额度…</div>
+              <button id="refreshStatus" type="button" hidden>刷新额度</button>
             </div>
-            <form class="chat-form" id="chatForm"><textarea id="chatInput" rows="3" placeholder="用中文或英文提问..." aria-label="Ask the writing coach"></textarea><button type="submit">Send</button></form>
+            <button id="reviewDraft" class="primary" type="button" aria-describedby="quota privacy" disabled>
+              <span id="reviewLabel">批改这篇</span>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
+            </button>
           </div>
-        </aside>
-      </main>
-    </div>
-    <div class="email-modal hidden" id="emailModal" role="dialog" aria-modal="true" aria-labelledby="emailModalTitle">
-      <button class="modal-backdrop" id="emailBackdrop" type="button" aria-label="Close email options"></button>
-      <section class="email-dialog">
-        <div class="email-dialog-head"><div><span>Ready to send</span><h2 id="emailModalTitle">Open in your email</h2></div><button id="closeEmailModal" type="button" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg></button></div>
-        <div class="email-summary"><label for="emailRecipientInput">To / 收件人</label><input id="emailRecipientInput" type="email" placeholder="recipient@example.com" autocomplete="email" required aria-describedby="recipientHelp" /><span>Subject</span><strong id="emailSummarySubject">No subject</strong></div>
-        <p class="email-import-note" id="recipientHelp"><strong>To</strong> is the address of the person who will receive this email. The recipient, subject, and letter body will be carried into the compose window. QQ Mail and 163 Mail also copy the complete draft as a backup.</p>
-        <div class="email-provider-grid">
-          <button type="button" data-email-provider="qq"><i class="provider-mark qq">QQ</i><span><strong>QQ Mail</strong><small>Open QQ 邮箱写信</small></span></button>
-          <button type="button" data-email-provider="netease"><i class="provider-mark netease">163</i><span><strong>163 Mail</strong><small>Open 163 邮箱写信</small></span></button>
-          <button type="button" data-email-provider="gmail"><i class="provider-mark gmail">G</i><span><strong>Gmail</strong><small>Open a pre-filled draft</small></span></button>
-          <button type="button" data-email-provider="custom" aria-expanded="false" aria-controls="customProviderPanel"><i class="provider-mark custom"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></i><span><strong>Custom</strong><small>Use another webmail</small></span></button>
+          <p id="privacy">点击批改才会把全文发给 Cloudflare Workers AI。请勿提交敏感信息。草稿只存在此浏览器，点「清空草稿」可删除。</p>
         </div>
-        <div class="custom-provider-panel hidden" id="customProviderPanel">
-          <label for="customProviderUrl">Compose URL template</label>
-          <input id="customProviderUrl" type="url" placeholder="https://mail.example.com/compose?to={to}&subject={subject}&body={body}" autocomplete="url" />
-          <button id="openCustomProvider" type="button">Open custom webmail</button>
+        <div id="exampleFooter" hidden>
+          <p>这是本地示例，不发送正文，不占用额度。改动不会写入你的草稿。</p>
+          <button id="jumpToReview" type="button" class="primary">查看建议</button>
         </div>
-        <button class="copy-email" id="copyEmailDraft" type="button">Copy complete email</button>
+        <noscript>请开启 JavaScript 后使用作文编辑和批改功能。</noscript>
       </section>
-    </div>
-    <div class="toast" id="toast" role="status"></div>
-    <script src="completion.js"></script>
-    <script src="app.js"></script>
+
+      <aside class="coach-panel" aria-labelledby="reviewTitle">
+        <div class="heading">
+          <h2 id="reviewTitle" tabindex="-1">批改建议</h2>
+          <button id="copyReview" type="button" hidden>复制建议</button>
+        </div>
+        <p id="reviewStatus" role="status"></p>
+        <div id="issueList"></div>
+        <details id="processed" hidden>
+          <summary id="processedLabel"></summary>
+          <div id="processedList"></div>
+        </details>
+        <section id="previousReview" aria-labelledby="previousTitle" hidden>
+          <div class="heading">
+            <h3 id="previousTitle">上一版反馈（只读）</h3>
+            <button id="copyPrevious" type="button">复制上一版反馈</button>
+          </div>
+          <div id="previousList"></div>
+        </section>
+        <div id="preview">
+          <h3>示例中的一处修改</h3>
+          <div id="previewIssue"></div>
+          <button id="openExample" type="button" class="secondary">试改完整示例</button>
+          <p>不发送正文，不占用额度。</p>
+        </div>
+      </aside>
+    </main>
+
+    <template id="issueTemplate">
+      <article class="review-issue">
+        <h3></h3>
+        <del lang="en"></del>
+        <ins lang="en"></ins>
+        <p></p>
+        <div class="issue-actions">
+          <button class="issue-apply secondary" type="button">采纳</button>
+          <button class="issue-edit" type="button">手动修改</button>
+          <button class="issue-skip" type="button">跳过</button>
+        </div>
+      </article>
+    </template>
+    <div id="toast" role="status"></div>
   </body>
 </html>

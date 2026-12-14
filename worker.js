@@ -1,168 +1,178 @@
-const jsonHeaders = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' };
+import { DAILY_CALLS, MAX_BYTES, inputError } from './public/limits.js';
+import { review, reviewEnabled } from './review.js';
+
+const DAY = 86400000;
+const COOKIE = '__Host-swash';
+const HEADER = 'x-swash-browser';
+const BODY_LIMIT = MAX_BYTES * 2 + 64;
+const nextDay = now => (Math.floor(now / DAY) + 1) * DAY;
 
 function json(data, status = 200) {
-  return new Response(JSON.stringify(data), { status, headers: jsonHeaders });
+  return Response.json(data, { status, headers: { 'cache-control': 'no-store' } });
 }
 
-async function serveAsset(request, env) {
-  const response = await env.ASSETS.fetch(request);
-  if (!response.ok || !['GET', 'HEAD'].includes(request.method)) return response;
-  const headers = new Headers(response.headers);
-  const pathname = new URL(request.url).pathname;
-  if (/\.(?:css|js|png|jpg|jpeg|webp|ico)$/i.test(pathname)) {
-    headers.set('cache-control', 'public, max-age=3600, stale-while-revalidate=86400');
-  } else if (pathname === '/' || pathname.endsWith('.html')) {
-    headers.set('cache-control', 'no-cache');
-  }
-  headers.set('x-content-type-options', 'nosniff');
-  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
-}
-
-function apiBase(env) {
-  const base = (env.OPENAI_BASE_URL || 'https://api.openai.com').replace(/\/$/, '');
-  return base.endsWith('/v1') ? base : `${base}/v1`;
-}
-
-function headers(env) {
-  return { authorization: `Bearer ${env.OPENAI_API_KEY}`, 'content-type': 'application/json', accept: 'application/json', 'user-agent': 'Swash/1.0' };
-}
-
-async function fetchWithRetry(url, options) {
-  let lastError;
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    try {
-      const response = await fetch(url, options);
-      if (![429, 500, 502, 503, 504].includes(response.status) || attempt === 2) return response;
-    } catch (error) {
-      lastError = error;
-      if (attempt === 2) throw error;
+async function readDraft(request) {
+  if (request.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json'
+      || !request.body || request.headers.has('content-encoding')) return { code: 'invalid' };
+  if (Number(request.headers.get('content-length')) > BODY_LIMIT) return { code: 'too_large' };
+  const reader = request.body.getReader();
+  const bytes = new Uint8Array(BODY_LIMIT);
+  let length = 0;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (length + value.length > BODY_LIMIT) {
+        await reader.cancel();
+        return { code: 'too_large' };
+      }
+      bytes.set(value, length);
+      length += value.length;
     }
-    await new Promise(resolve => setTimeout(resolve, 350 * (2 ** attempt)));
+    const data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, length)));
+    if (!data || Object.keys(data).length !== 1 || typeof data.text !== 'string') return { code: 'invalid' };
+    return { text: data.text, code: inputError(data.text) };
+  } catch {
+    return { code: 'invalid' };
   }
-  throw lastError || new Error('Model connection failed');
 }
 
-async function chatText(env, instructions, prompt, maxTokens = 300, model = env.OPENAI_MODEL) {
-  if (!env.OPENAI_API_KEY) {
-    if (!env.AI) throw new Error('No model provider is configured');
-    const workersModel = env.CLOUDFLARE_AI_MODEL || '@cf/meta/llama-3.1-8b-instruct-fp8';
-    const result = await env.AI.run(workersModel, {
-      messages: [{ role: 'system', content: instructions }, { role: 'user', content: prompt }],
-      max_tokens: maxTokens,
-      temperature: 0.25
+function snapshot(day, id) {
+  return {
+    enabled: day.stop !== 'paused',
+    remaining: day.browsers[id]?.success ? 0 : 1,
+    siteRemaining: day.stop || day.budgetReset ? 0 : DAILY_CALLS - day.calls,
+    ...(day.budgetReset && { budgetResetAt: new Date(day.budgetReset).toISOString() }),
+    resetAt: new Date(day.reset).toISOString()
+  };
+}
+
+// A single SQLite-backed Durable Object serializes admission for the whole site.
+// One bounded record, at most 50 anonymous entries. No text, IPs or results in storage.
+export class ReviewQuota {
+  constructor(ctx, env) {
+    this.storage = ctx.storage;
+    this.env = env;
+  }
+
+  today(now) {
+    const day = this.storage.kv.get('usage');
+    if (day && day.reset > now) return day;
+    // Account for any verified pre-launch probe calls made outside this Worker.
+    const probes = this.env.PROBE_DAY === new Date(now).toISOString().slice(0, 10)
+      ? Number(this.env.PROBE_CALLS) : 0;
+    const calls = Number.isInteger(probes) && probes >= 0 && probes <= DAILY_CALLS ? probes : DAILY_CALLS;
+    // Carry only the sitewide stop across UTC days, never browser identifiers.
+    const budgetReset = day?.budgetReset > now ? day.budgetReset : null;
+    return { reset: nextDay(now), calls, browsers: {}, recent: [], budgetReset };
+  }
+
+  alarm() {
+    const day = this.storage.kv.get('usage');
+    if (!day) return;
+    const now = Date.now();
+    if (day.reset > now) return this.storage.setAlarm(day.reset);
+    if (day.budgetReset > now) {
+      this.storage.kv.put('usage', { budgetReset: day.budgetReset, reset: day.reset });
+      return this.storage.setAlarm(day.budgetReset);
+    }
+    this.storage.kv.delete('usage');
+  }
+
+  reserve(id) {
+    return this.storage.transactionSync(() => {
+      const now = Date.now();
+      const day = this.today(now);
+      const browser = day.browsers[id];
+      const reject = (code, status = 429) => ({ response: json({ ...snapshot(day, id), code }, status) });
+      if (day.budgetReset) return reject('budget_limit');
+      if (day.stop === 'paused') return reject('paused', 503);
+      if (browser?.success) return reject('browser_limit');
+      if (day.stop || day.calls >= DAILY_CALLS) return reject('site_limit');
+      if (browser?.until > now) return reject('busy', 409);
+      day.recent = day.recent.filter(time => time > now - 60000);
+      if (day.recent.length >= 10 || browser?.last > now - 5000) return reject('slow_down');
+      const token = crypto.randomUUID();
+      day.calls++;
+      day.recent.push(now);
+      day.browsers[id] = { token, last: now, until: now + 45000 };
+      this.storage.kv.put('usage', day);
+      return { token, reset: day.reset };
     });
-    return typeof result === 'string' ? result : String(result?.response || '');
   }
-  const response = await fetchWithRetry(`${apiBase(env)}/chat/completions`, {
-    method: 'POST', headers: headers(env),
-    body: JSON.stringify({ model, messages: [{ role: 'system', content: instructions }, { role: 'user', content: prompt }], max_tokens: maxTokens, stream: false })
+
+  finish(id, ticket, result) {
+    return this.storage.transactionSync(() => {
+      const now = Date.now();
+      const day = this.today(now);
+      if (result.code === 'budget_limit') {
+        const started = new Date(ticket.reset - DAY);
+        const reset = Date.UTC(started.getUTCFullYear(), started.getUTCMonth() + 1, 1);
+        // A late rejection from last month says nothing about this month's budget.
+        if (reset <= now) return json({ ...snapshot(day, id), code: 'unavailable' }, 503);
+        day.budgetReset = reset;
+      }
+      if (day.reset === ticket.reset) {
+        const browser = day.browsers[id];
+        if (browser?.token !== ticket.token) return json({ code: 'unavailable' }, 503);
+        day.browsers[id] = { last: browser.last, success: !result.code };
+        if (['site_limit', 'paused'].includes(result.code)) day.stop = result.code;
+      }
+      if (day.reset === ticket.reset || result.code === 'budget_limit') this.storage.kv.put('usage', day);
+      const status = { timeout: 504, paused: 503, site_limit: 429, budget_limit: 429, unavailable: 503, invalid_result: 502 };
+      return json({ ...snapshot(day, id), ...result }, status[result.code] ?? 200);
+    });
+  }
+
+  async fetch(request) {
+    const id = request.headers.get(HEADER);
+    if (request.method === 'GET') return json(snapshot(this.today(Date.now()), id));
+    const text = await request.json();
+    const ticket = this.reserve(id);
+    if (ticket.response) return ticket.response;
+    await this.storage.setAlarm(ticket.reset);
+    await this.storage.sync();
+    if (Date.now() >= ticket.reset) return json({ code: 'unavailable' }, 503);
+    const result = await review(text, this.env);
+    return this.finish(id, ticket, result);
+  }
+}
+
+async function api(request, env, url) {
+  const status = url.pathname === '/api/status';
+  if (!status && url.pathname !== '/api/review') return json({ code: 'invalid' }, 404);
+  if (request.method !== (status ? 'GET' : 'POST')) return json({ code: 'invalid' }, 405);
+  if (url.search || (!status && request.headers.get('origin') !== url.origin)) return json({ code: 'invalid' }, 403);
+
+  const cookie = request.headers.get('cookie')?.match(/(?:^|;\s*)__Host-swash=([a-f0-9-]{36})(?:;|$)/)?.[1];
+  if (!status && !cookie) return json({ code: 'invalid' }, 400);
+  if (!env.QUOTA || !reviewEnabled(env)) {
+    return json({ enabled: false, code: 'paused', remaining: 0, siteRemaining: 0,
+      resetAt: new Date(nextDay(Date.now())).toISOString() }, status ? 200 : 503);
+  }
+
+  const draft = status ? {} : await readDraft(request);
+  if (draft.code) return json({ code: draft.code }, draft.code === 'too_large' ? 413 : 400);
+  const id = cookie ?? crypto.randomUUID();
+  const quota = env.QUOTA.getByName('public-beta');
+  const response = await quota.fetch('https://quota.internal/', {
+    method: request.method, headers: { [HEADER]: id }, body: JSON.stringify(draft.text)
   });
-  if (!response.ok) throw new Error(`Model API returned ${response.status}`);
-  const data = await response.json();
-  return data?.choices?.[0]?.message?.content || '';
+  if (cookie || !response.ok) return response;
+  const out = new Response(response.body, response);
+  const expiry = new Date(nextDay(Date.now())).toUTCString();
+  out.headers.set('set-cookie', COOKIE + '=' + id + '; Path=/; Secure; HttpOnly; SameSite=Strict; Expires=' + expiry);
+  return out;
 }
-
-function parseModelJson(output, fallback) {
-  const cleaned = output.trim().replace(/^```json\s*/i, '').replace(/^```\s*/, '').replace(/```$/, '').trim();
-  try { return JSON.parse(cleaned); } catch { return fallback; }
-}
-
-function completionInstructions(data) {
-  const limits = { word: 'the remaining letters of the current word only', phrase: '2 to 8 words', sentence: 'one sentence, at most 24 words' };
-  return `You are an inline English autocomplete engine. Continue the text and return only the exact continuation (${limits[data.mode]}), with no label or explanation. Connect grammatically, do not repeat existing text, use ${data.level || 'natural'} English and a ${data.tone || 'natural'} tone for a ${data.format || 'letter'} addressed to ${data.audience || 'a general reader'}. Infer the writer's intention from the full text. Known intent: ${data.intent || 'infer it yourself'}.`;
-}
-
-function normalizeCompletion(text, source, mode) {
-  let output = text.trim().replace(/^['"]|['"]$/g, '').replace(/\n/g, ' ');
-  if (mode === 'word') {
-    const candidate = output.match(/^[A-Za-z'-]+/)?.[0] || '';
-    const fragment = source.match(/[A-Za-z'-]+$/)?.[0] || '';
-    if (fragment && candidate.toLowerCase().startsWith(fragment.toLowerCase())) {
-      return candidate.slice(fragment.length);
-    }
-    return candidate;
-  }
-  if (mode !== 'word' && source && !/\s$/.test(source) && /^[A-Za-z0-9]/.test(output)) output = ` ${output}`;
-  return output;
-}
-
-async function complete(request, env, plain = false) {
-  const data = await request.json();
-  const text = String(data.text || '').slice(-6000);
-  if (!text.trim() || !['word', 'phrase', 'sentence'].includes(data.mode)) return json({ error: 'Invalid completion request' }, 400);
-  const output = await chatText(env, completionInstructions(data), `Text to continue:\n${text}`, 60, env.OPENAI_AUTOCOMPLETE_MODEL || env.OPENAI_MODEL);
-  const suggestion = normalizeCompletion(output, text, data.mode);
-  return plain ? new Response(suggestion, { headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } }) : json({ suggestion, kind: data.mode });
-}
-
-async function review(request, env) {
-  const data = await request.json();
-  const text = String(data.text || '').trim().slice(0, 7000);
-  if (!text) return json({ error: 'Draft cannot be empty' }, 400);
-  const instructions = 'Review English writing for a Chinese learner. Infer the communicative intent from the whole draft. Identify only useful grammar, clarity, wording, repetition, or tone issues. Return JSON only: {"intent":"concise Chinese sentence","issues":[{"quote":"exact source substring","replacement":"improved English","message":"concise Chinese reason","category":"grammar|clarity|wording|repetition|tone","severity":"warning|suggestion"}]}. At most 5 non-overlapping issues; every quote must exactly match the draft.';
-  const prompt = `Format: ${data.format || 'letter'}\nAudience: ${data.audience || 'general'}\nTone: ${data.tone || 'natural'}\nLevel: ${data.level || 'natural'}\nDraft:\n${text}`;
-  const result = parseModelJson(await chatText(env, instructions, prompt, 700), { intent: '', issues: [] });
-  result.intent ||= '';
-  result.issues = (Array.isArray(result.issues) ? result.issues : []).filter(issue => issue && text.includes(String(issue.quote || '')) && String(issue.replacement || '').trim() && issue.replacement !== issue.quote).slice(0, 5);
-  return json(result);
-}
-
-async function assist(request, env) {
-  const data = await request.json();
-  const text = String(data.text || '').trim().slice(0, 6000);
-  if (!text) return json({ error: 'Text cannot be empty' }, 400);
-  let instructions;
-  let prompt;
-  if (data.action === 'polish_subject') {
-    instructions = 'Help a Chinese learner write a natural English subject. Return JSON only: {"suggestions":[{"text":"...","meaning":"Chinese meaning","tone":"short Chinese tone note"}]}. Give exactly 3 subjects under 8 words. Every suggestion must differ meaningfully from the current subject while preserving intent.';
-    prompt = `Current subject: ${text}\nDraft context: ${String(data.context || '').slice(-3000)}`;
-  } else if (data.action === 'polish_text') {
-    instructions = `Polish English for a Chinese learner at ${data.level || 'natural'} level. Return JSON only: {"suggestions":[{"text":"...","meaning":"Chinese meaning","tone":"Chinese difference note"}]}. Give exactly 3 alternatives: simple, natural, and expressive. Preserve meaning.`;
-    prompt = `Text: ${text}\nContext: ${String(data.context || '').slice(-3000)}`;
-  } else if (['explain', 'simplify'].includes(data.action)) {
-    instructions = `Act as a patient bilingual tutor for a ${data.level || 'natural'} learner. Return JSON only with translation (natural Chinese), explanation (concise Chinese usage/tone), and simpler (clear English rewrite preserving meaning).`;
-    prompt = `Explain and simplify:\n${text}`;
-  } else return json({ error: 'Invalid assist action' }, 400);
-  const fallback = { translation: '', explanation: '', simpler: text, suggestions: [] };
-  const result = parseModelJson(await chatText(env, instructions, prompt, 400), fallback);
-  result.source = text;
-  return json(result);
-}
-
-async function chat(request, env) {
-  const data = await request.json();
-  const message = String(data.message || '').trim().slice(0, 2000);
-  if (!message) return json({ error: 'Message cannot be empty' }, 400);
-  const history = (Array.isArray(data.history) ? data.history : []).slice(-8).map(item => `${item.role || 'user'}: ${String(item.content || '').slice(0, 1000)}`).join('\n');
-  const prompt = `Current draft:\n${String(data.context || '').slice(-5000)}\n\nSelected text:\n${String(data.selection || '').slice(0, 2000) || '(none)'}\n\nRecent conversation:\n${history || '(none)'}\n\nLearner: ${message}`;
-  const instructions = 'You are Swash, a bilingual English writing tutor. Reply primarily in concise Chinese with useful English examples. Explain tone and nuance plainly and give immediately usable writing.';
-  return json({ reply: (await chatText(env, instructions, prompt, 500)).trim() });
-}
-
-export { normalizeCompletion };
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (!url.pathname.startsWith('/api/')) return serveAsset(request, env);
-    const workersAIModel = env.CLOUDFLARE_AI_MODEL || '@cf/meta/llama-3.1-8b-instruct-fp8';
-    const configured = Boolean(env.OPENAI_API_KEY || env.AI);
-    if (url.pathname === '/api/status') return json({
-      configured,
-      model: env.OPENAI_API_KEY ? env.OPENAI_MODEL : workersAIModel,
-      autocomplete_model: env.OPENAI_API_KEY ? env.OPENAI_AUTOCOMPLETE_MODEL : workersAIModel
-    });
-    if (!configured) return json({ error: 'No model provider is configured' }, 503);
-    if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
+    if (url.pathname !== '/api' && !url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
     try {
-      if (url.pathname === '/api/complete') return await complete(request, env, false);
-      if (url.pathname === '/api/complete-stream') return await complete(request, env, true);
-      if (url.pathname === '/api/review') return await review(request, env);
-      if (url.pathname === '/api/assist') return await assist(request, env);
-      if (url.pathname === '/api/chat') return await chat(request, env);
-      return json({ error: 'Not found' }, 404);
-    } catch (error) {
-      return json({ error: error.message || 'Request failed' }, 502);
+      return await api(request, env, url);
+    } catch {
+      return json({ code: 'unavailable' }, 503);
     }
   }
 };

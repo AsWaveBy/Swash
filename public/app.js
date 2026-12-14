@@ -1,822 +1,600 @@
+import { getWordSuggestion } from './completion.js';
+import { DAILY_CALLS, MAX_BYTES, MAX_ISSUES, MAX_WORDS, inputError, wordCount } from './limits.js';
+
 const $ = selector => document.querySelector(selector);
 const editor = $('#editor');
 const mirror = $('#editorMirror');
-const mirrorText = $('#mirrorText');
-const ghostText = $('#ghostText');
-const autocompleteStatus = $('#autocompleteStatus');
-const modelThinking = $('#modelThinking');
-const suggestionBar = $('#suggestionBar');
-const wordCount = $('#wordCount');
-const saveStatus = $('#saveStatus');
-const toast = $('#toast');
-const FINISHED_KEY = 'swash-finished';
-const CUSTOM_PROVIDER_KEY = 'swash-custom-provider';
+const draftKey = 'swash-draft';
+const draft = { text: '', version: 0, lastClear: 0, issues: null, previousIssues: null, note: '' };
+const exampleText = `During my first chemistry experiment, I watched a clear liquid turn bright blue. I was so excited that I forgot to look at the clock.
 
-const content = {
-  letter: {
-    eyebrow: 'DRAFT LETTER', title: 'A letter to an old friend', finish: 'Finish letter',
-    text: 'Hi Emma,\n\nIt was so lovely to receive your last letter. I was happy to hear about your new apartment and the little garden you have started.\n\nLife here has been busy, but in a good way. Last weekend, I',
-    phrases: ['I have been meaning to tell you about ', 'That reminded me of the time when ', 'I would love to hear more about ']
-  },
-  essay: {
-    eyebrow: 'DRAFT ESSAY', title: 'The value of learning a language', finish: 'Finish essay',
-    text: 'Learning a new language is about more than remembering words. It gives us a new way to understand people and the world around us. One important reason is',
-    phrases: ['One clear example of this is ', 'Another point worth considering is ', 'In conclusion, I believe that ']
-  },
-  message: {
-    eyebrow: 'DRAFT MESSAGE', title: 'Catch up with a friend', finish: 'Finish message',
-    text: "Hey! It has been a while. I was just thinking about",
-    phrases: ['Are you free sometime this week? ', 'It would be great to catch up. ', 'Let me know what works for you. ']
+Later, our teacher asked how long the color change had taken. I didn't wrote down the time. Neither did my lab partner.
+
+We tried again. This time, my partner watched the liquid while I watched the clock.
+
+I still remember the color. For the exact time, I can just open my notebook.`;
+
+function newExample() {
+  const issues = [
+    {
+      severity: 'error',
+      quote: "I didn't wrote down the time.",
+      replacement: "I didn't write down the time.",
+      message: "助动词“didn't”后应使用动词原形“write”。"
+    }, {
+      severity: 'suggestion',
+      quote: 'For the exact time, I can just open my notebook.',
+      replacement: 'If I need the exact time, I can just open my notebook.',
+      message: '原句开头搭配略显生硬，改为条件句更自然，也能清楚表达需要准确时间时可查笔记。'
+    }
+  ];
+  for (const issue of issues) {
+    issue.start = exampleText.indexOf(issue.quote);
+    issue.end = issue.start + issue.quote.length;
   }
-};
-
-let currentLevel = 'natural';
-let completionMode = 'auto';
-let activeSuggestion = '';
-let activeKind = '';
-let dismissedValue = '';
-let saveTimer;
-let completionTimer;
-let completionRequest;
-let phraseOffset = 0;
-let modelConfigured = false;
-let assistRange = null;
-const chatHistory = [];
-const completionCache = new Map();
-let reviewIssues = [];
-let currentIntent = '';
-let reviewTimer;
-let reviewRequest;
-let reviewPending = false;
-let reviewFailed = false;
-let reviewedText = null;
-
-function words() {
-  const matches = editor.value.trim().match(/\b[\w'-]+\b/g);
-  return matches ? matches.length : 0;
+  return { text: exampleText, version: 0, issues, note: '' };
 }
 
-function localWordSuggestion(value) {
-  return SwashCompletion.getWordSuggestion(value, currentLevel);
+let example = newExample();
+let current = draft;
+let pending = false;
+let quota = null;
+let checking = false;
+let toastTimer;
+
+function notify(message) {
+  clearTimeout(toastTimer);
+  $('#toast').textContent = message;
+  toastTimer = setTimeout(() => { $('#toast').textContent = ''; }, 2600);
 }
 
-function showSuggestion(suggestion, kind) {
-  activeSuggestion = suggestion;
-  activeKind = kind;
-  renderMirror();
-  ghostText.textContent = suggestion;
-  $('#suggestionKind').textContent = kind.charAt(0).toUpperCase() + kind.slice(1);
-  autocompleteStatus.classList.toggle('hidden', !suggestion);
-  suggestionBar.classList.toggle('hidden', !suggestion);
-  $('#barKind').textContent = kind || 'Suggestion';
-  $('#barText').textContent = suggestion;
-  modelThinking.classList.add('hidden');
-}
+// Preserve legacy metadata, including empty drafts. Never write during restoration.
+let stored;
+let metadata = {};
+let dirty = false;
+let saveError = '';
 
-function clearSuggestion() {
-  showSuggestion('', '');
-}
-
-function remoteMode(value) {
-  if (completionMode !== 'auto') return completionMode;
-  if (/([A-Za-z][A-Za-z'-]{1,})$/.test(value)) return 'word';
-  return /[.!?][\s\n]*$/.test(value) ? 'sentence' : 'phrase';
-}
-
-function scheduleCompletion() {
-  clearTimeout(completionTimer);
-  if (completionRequest) completionRequest.abort();
-  const value = editor.value;
-  const atEnd = editor.selectionStart === value.length && editor.selectionEnd === value.length;
-  if (!atEnd || value === dismissedValue || !value.trim()) return clearSuggestion();
-
-  if (completionMode === 'auto' || completionMode === 'word') {
-    const wordSuggestion = localWordSuggestion(value);
-    if (wordSuggestion) return showSuggestion(wordSuggestion, 'word');
-  }
-
-  const mode = remoteMode(value);
-  const quickSuggestion = mode !== 'word' ? SwashCompletion.getContextSuggestion(value) : '';
-  if (quickSuggestion) showSuggestion(quickSuggestion, mode);
-  else clearSuggestion();
-  if (!mode || !modelConfigured) return;
-  const delay = mode === 'word' ? 180 : mode === 'phrase' ? 280 : 320;
-  completionTimer = setTimeout(() => requestCompletion(value, mode), delay);
-}
-
-async function requestCompletion(value, mode) {
-  const cacheKey = JSON.stringify([value.slice(-1200), mode, currentLevel, $('#format').value, $('#relationship').value, $('#tone').value]);
-  if (completionCache.has(cacheKey)) return showSuggestion(completionCache.get(cacheKey), mode);
-  completionRequest = new AbortController();
-  modelThinking.classList.remove('hidden');
+function restoreDraft() {
   try {
-    const streaming = mode !== 'word';
-    const response = await fetch(streaming ? '/api/complete-stream' : '/api/complete', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal: completionRequest.signal,
-      body: JSON.stringify({
-        text: value,
-        mode,
-        level: currentLevel,
-        format: $('#format').value,
-        audience: $('#relationship').value,
-        tone: $('#tone').value,
-        intent: currentIntent
-      })
-    });
-    if (!response.ok) {
-      const data = await response.json();
-      throw new Error(data.error || 'Completion request failed');
-    }
-    if (streaming) {
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let suggestion = '';
-      while (true) {
-        const { value: chunk, done } = await reader.read();
-        if (done) break;
-        suggestion += decoder.decode(chunk, { stream: true });
-        const unchanged = editor.value === value && editor.selectionStart === value.length;
-        if (unchanged && suggestion) showSuggestion(suggestion, mode);
-      }
-      if (suggestion) {
-        completionCache.set(cacheKey, suggestion);
-        if (completionCache.size > 80) completionCache.delete(completionCache.keys().next().value);
-      }
-      return;
-    }
-    const data = await response.json();
-    $('#connectionState').className = 'connection-state online';
-    $('#connectionState').innerHTML = '<i></i> Model connected';
-    const unchanged = editor.value === value && editor.selectionStart === value.length;
-    if (data.suggestion) {
-      completionCache.set(cacheKey, data.suggestion);
-      if (completionCache.size > 80) completionCache.delete(completionCache.keys().next().value);
-    }
-    if (unchanged && data.suggestion) showSuggestion(data.suggestion, data.kind || mode);
-  } catch (error) {
-    if (error.name !== 'AbortError') {
-      modelThinking.classList.add('hidden');
-      $('#connectionState').className = 'connection-state offline';
-      $('#connectionState').innerHTML = '<i></i> Model unavailable';
-    }
-  }
-}
-
-async function checkModel() {
-  try {
-    const response = await fetch('/api/status', { cache: 'no-store' });
-    const data = await response.json();
-    modelConfigured = Boolean(data.configured);
-    $('#connectionState').className = `connection-state ${modelConfigured ? 'online' : 'offline'}`;
-    $('#connectionState').innerHTML = `<i></i> ${modelConfigured ? `${data.autocomplete_model || data.model} autocomplete` : 'Add API key for AI'}`;
-    if (modelConfigured) { scheduleCompletion(); scheduleReview(); }
+    stored = localStorage.getItem(draftKey);
+    if (stored === null) return;
+    const saved = JSON.parse(stored);
+    if (typeof saved?.text !== 'string') throw new Error();
+    metadata = saved;
+    draft.text = saved.text.replace(/\r\n?/g, '\n');
   } catch {
-    modelConfigured = false;
-    $('#connectionState').className = 'connection-state offline';
-    $('#connectionState').innerHTML = '<i></i> Start server for AI';
+    stored = undefined;
+    saveError = '无法读取本机草稿。为保护旧稿，当前内容不会保存，请及时复制全文。';
   }
 }
 
-function updateStats() {
-  const count = words();
-  wordCount.textContent = count;
-  let label = 'Not reviewed yet';
-  let note = 'Pause for a moment, or press Review to check this version.';
-  let fill = 0;
-  if (count < 8) {
-    label = 'Start writing';
-    note = 'A few more words will help the coach understand your direction.';
-  } else if (reviewPending) {
-    label = 'Reviewing';
-    note = 'The coach is reading the whole draft.';
-  } else if (reviewedText === editor.value) {
-    const remaining = reviewIssues.length;
-    label = remaining ? `${remaining} to fix` : 'Clear';
-    note = remaining ? 'Work through the marked issues. The coach checks again after each change.' : 'The latest review found no clear problems.';
-    fill = remaining ? Math.max(12, 100 - remaining * 15) : 100;
-  } else if (reviewFailed) {
-    label = 'Not reviewed';
-    note = 'The review did not finish. Press Review to try again.';
-  }
-  $('#flowBar').style.width = `${fill}%`;
-  $('#flowLabel').textContent = label;
-  $('#flowNote').textContent = note;
+function renderSaveStatus() {
+  const personal = current === draft;
+  $('#saveError').textContent = personal ? saveError : '';
+  $('#saveStatus').textContent = !personal ? '本地示例' : saveError ? '未保存'
+    : draft.text ? '已保存在此浏览器' : '仅在此浏览器保存';
 }
 
-function renderMirror() {
-  mirrorText.textContent = '';
-  if (!reviewIssues.length) {
-    mirrorText.textContent = editor.value;
-    return;
-  }
-  let cursor = 0;
-  reviewIssues.forEach((issue, index) => {
-    mirrorText.appendChild(document.createTextNode(editor.value.slice(cursor, issue.start)));
-    const mark = document.createElement('span');
-    mark.className = `review-mark ${issue.severity === 'warning' ? 'warning' : 'suggestion'}`;
-    mark.dataset.issueIndex = index;
-    mark.textContent = editor.value.slice(issue.start, issue.end);
-    mirrorText.appendChild(mark);
-    cursor = issue.end;
-  });
-  mirrorText.appendChild(document.createTextNode(editor.value.slice(cursor)));
-}
-
-function scheduleReview() {
-  clearTimeout(reviewTimer);
-  if (!modelConfigured || words() < 4) return;
-  reviewTimer = setTimeout(() => reviewDraft(false), 1600);
-}
-
-async function reviewDraft(manual = true) {
-  clearTimeout(reviewTimer);
-  if (reviewRequest) reviewRequest.abort();
-  if (!editor.value.trim()) return;
-  const request = new AbortController();
-  const reviewedSnapshot = editor.value;
-  reviewRequest = request;
-  reviewPending = true; reviewFailed = false; updateStats();
-  $('#reviewDraft').disabled = true;
-  $('#reviewStatus').textContent = 'Reviewing context and wording...';
-  try {
-    const response = await fetch('/api/review', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: reviewRequest.signal,
-      body: JSON.stringify({ text: editor.value, level: currentLevel, format: $('#format').value, audience: $('#relationship').value, tone: $('#tone').value })
-    });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error || 'Review failed');
-    currentIntent = data.intent || '';
-    reviewIssues = SwashCompletion.findIssueRanges(editor.value, data.issues || []);
-    reviewedText = reviewedSnapshot;
-    renderMirror(); renderReview();
-    $('#reviewStatus').textContent = reviewIssues.length ? `${reviewIssues.length} possible improvement${reviewIssues.length === 1 ? '' : 's'} found.` : 'No clear problems found.';
-    if (manual && !reviewIssues.length) notify('No clear writing problems found');
-  } catch (error) {
-    if (error.name !== 'AbortError') { $('#reviewStatus').textContent = friendlyModelError(error.message); reviewFailed = true; }
-  } finally {
-    $('#reviewDraft').disabled = false;
-    if (reviewRequest === request) { reviewPending = false; updateStats(); }
-  }
-}
-
-function renderReview() {
-  $('#reviewCount').textContent = reviewIssues.length ? `(${reviewIssues.length})` : '';
-  $('#intentNote').textContent = currentIntent ? `写作意图：${currentIntent}` : '';
-  $('#intentNote').classList.toggle('hidden', !currentIntent);
-  const list = $('#issueList');
-  list.textContent = '';
-  if (!reviewIssues.length) {
-    list.innerHTML = '<div class="insight"><span class="insight-mark green">✓</span><span><strong>No clear issues</strong><small>The draft reads naturally for its current level.</small></span></div>';
-    return;
-  }
-  reviewIssues.forEach((issue, index) => {
-    const item = document.createElement('div'); item.className = `review-issue ${issue.severity === 'warning' ? 'warning' : 'suggestion'}`;
-    const locate = document.createElement('button'); locate.type = 'button'; locate.className = 'issue-locate';
-    const heading = document.createElement('strong'); heading.textContent = issue.category || 'wording';
-    const quote = document.createElement('del'); quote.textContent = issue.quote;
-    const arrow = document.createElement('span'); arrow.textContent = '→';
-    const replacement = document.createElement('ins'); replacement.textContent = issue.replacement;
-    const message = document.createElement('small'); message.textContent = issue.message;
-    locate.append(heading, quote, arrow, replacement, message);
-    locate.addEventListener('click', () => { editor.focus(); editor.setSelectionRange(issue.start, issue.end); });
-    const apply = document.createElement('button'); apply.type = 'button'; apply.className = 'issue-apply'; apply.textContent = 'Apply 修改';
-    apply.addEventListener('click', () => applyReviewIssue(index));
-    item.append(locate, apply); list.appendChild(item);
-  });
-}
-
-function applyReviewIssue(index) {
-  const issue = reviewIssues[index];
-  if (!issue) return;
-  editor.setRangeText(issue.replacement, issue.start, issue.end, 'end');
-  reviewIssues = []; renderMirror(); renderReview(); updateStats(); saveDraft(); scheduleCompletion(); scheduleReview();
-  editor.focus(); notify('Suggestion applied');
+function warnBeforeLeaving(event) {
+  if (saveDraft()) return;
+  event.preventDefault();
+  event.returnValue = true;
 }
 
 function saveDraft() {
-  saveStatus.textContent = 'Saving...';
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    const draft = { format: $('#format').value, title: $('#title').value, text: editor.value, recipient: $('#recipient').value, subject: $('#subject').value };
-    localStorage.setItem('swash-draft', JSON.stringify(draft));
-    saveStatus.textContent = 'Saved in this browser';
-  }, 450);
-}
-
-function notify(message) {
-  toast.textContent = message;
-  toast.classList.add('show');
-  setTimeout(() => toast.classList.remove('show'), 2200);
-}
-
-function emailDraft() {
-  const modalOpen = !$('#emailModal').classList.contains('hidden');
-  const modalAddress = modalOpen ? $('#emailRecipientInput').value.trim() : '';
-  return { to: modalAddress || $('#recipient').value.trim(), subject: $('#subject').value.trim(), body: editor.value };
-}
-
-function finishedDocuments() {
+  if (!dirty) return true;
   try {
-    const documents = JSON.parse(localStorage.getItem(FINISHED_KEY) || '[]');
-    return Array.isArray(documents) ? documents : [];
+    // A second tab may have edited or cleared the old draft since this tab opened.
+    if (stored !== undefined && stored === localStorage.getItem(draftKey)) {
+      if (draft.text) {
+        const next = JSON.stringify({ format: 'essay', ...metadata, text: draft.text });
+        localStorage.setItem(draftKey, next);
+        stored = next;
+      } else {
+        localStorage.removeItem(draftKey);
+        stored = null;
+        metadata = {};
+      }
+      dirty = false;
+      saveError = '';
+      window.removeEventListener('beforeunload', warnBeforeLeaving);
+    } else if (stored !== undefined) {
+      saveError = '其他页面已改动草稿。本页不会覆盖它，请先复制全文，再刷新页面。';
+    }
   } catch {
-    return [];
+    saveError = '浏览器无法保存更改，请在离开前复制全文。';
   }
+  if (dirty) window.addEventListener('beforeunload', warnBeforeLeaving);
+  renderSaveStatus();
+  return !dirty;
 }
 
-function currentDocument() {
+window.addEventListener('pagehide', saveDraft);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) saveDraft();
+});
+window.addEventListener('storage', event => {
+  if ((event.key === draftKey || event.key === null) && event.newValue !== stored) {
+    saveError = '其他页面已改动草稿。本页不会覆盖它，请先复制需要的内容，再刷新页面。';
+    renderSaveStatus();
+  }
+});
+
+// Offsets refer to the exact UTF-16 string submitted. Never search for a matching
+// phrase in a user's draft: two identical sentences can have different meanings.
+function validIssues(text, issues) {
+  if (!Array.isArray(issues) || issues.length > MAX_ISSUES) return false;
+  if (!issues.every(issue => issue && Number.isInteger(issue.start) && Number.isInteger(issue.end)
+    && issue.start >= 0 && issue.start < issue.end && issue.end <= text.length
+    && text.slice(issue.start, issue.end) === issue.quote && issue.quote.trim()
+    && typeof issue.replacement === 'string' && issue.replacement.trim()
+    && issue.replacement.trim() !== issue.quote.trim()
+    && typeof issue.message === 'string' && /\p{Script=Han}/u.test(issue.message)
+    && ['error', 'suggestion'].includes(issue.severity))) return false;
+  issues.sort((a, b) => a.start - b.start);
+  return issues.every((issue, index) => index === 0 || issue.start >= issues[index - 1].end);
+}
+
+let selection;
+editor.addEventListener('beforeinput', event => {
+  selection = { start: editor.selectionStart, end: editor.selectionEnd, type: event.inputType };
+});
+
+function editedRange(before, after, range) {
+  const delta = after.length - before.length;
+  if (range && !range.type?.startsWith('history')) {
+    let { start, end } = range;
+    if (start === end && delta < 0 && range.type === 'deleteContentBackward') start += delta;
+    if (start === end && delta < 0 && range.type === 'deleteContentForward') end -= delta;
+    if (start >= 0 && end <= before.length && end + delta >= start
+      && after.startsWith(before.slice(0, start)) && after.endsWith(before.slice(end))) {
+      return { start, end };
+    }
+  }
+  // Undo, autocorrect and some input methods have no reliable beforeinput range.
+  // Treat all ambiguous overlapping prefix/suffix characters as changed.
+  const limit = Math.min(before.length, after.length);
+  let prefix = 0;
+  let suffix = 0;
+  while (prefix < limit && before[prefix] === after[prefix]) prefix++;
+  while (suffix < limit && before.at(-1 - suffix) === after.at(-1 - suffix)) suffix++;
   return {
-    id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-    format: $('#format').value,
-    title: $('#title').value.trim() || 'Untitled document',
-    recipient: $('#recipient').value.trim(),
-    subject: $('#subject').value.trim(),
-    text: editor.value,
-    finishedAt: new Date().toISOString()
+    start: Math.min(prefix, limit - suffix),
+    end: before.length - Math.min(suffix, limit - prefix)
   };
 }
 
-function updateDocumentCounts() {
-  $('#draftCount').textContent = '1';
-  $('#finishedCount').textContent = String(finishedDocuments().length);
-}
-
-function showDocumentView(view) {
-  const showingFinished = view === 'finished';
-  $('#composeView').classList.toggle('hidden', showingFinished);
-  $('#finishedView').classList.toggle('hidden', !showingFinished);
-  $('#draftsNav').classList.toggle('active', !showingFinished);
-  $('#finishedNav').classList.toggle('active', showingFinished);
-  if (showingFinished) renderFinishedDocuments();
-}
-
-function formatFinishedDate(value) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return 'Recently finished';
-  return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date);
-}
-
-function renderFinishedDocuments() {
-  const list = $('#finishedList');
-  const documents = finishedDocuments();
-  list.textContent = '';
-  updateDocumentCounts();
-  if (!documents.length) {
-    const empty = document.createElement('div'); empty.className = 'archive-empty';
-    const title = document.createElement('strong'); title.textContent = 'Nothing finished yet';
-    const note = document.createElement('span'); note.textContent = 'Complete a letter, essay, or message and it will appear here.';
-    empty.append(title, note); list.appendChild(empty); return;
-  }
-  documents.forEach(documentRecord => {
-    const item = document.createElement('article'); item.className = 'finished-item'; item.dataset.finishedId = documentRecord.id;
-    const copy = document.createElement('div'); copy.className = 'finished-copy';
-    const title = document.createElement('strong'); title.textContent = documentRecord.title || 'Untitled document';
-    const meta = document.createElement('div'); meta.className = 'finished-meta';
-    const words = (documentRecord.text || '').trim().split(/\s+/).filter(Boolean).length;
-    [documentRecord.format || 'document', formatFinishedDate(documentRecord.finishedAt), `${words} words`].forEach(value => {
-      const detail = document.createElement('span'); detail.textContent = value; meta.appendChild(detail);
-    });
-    copy.append(title, meta);
-    const actions = document.createElement('div'); actions.className = 'finished-actions';
-    const edit = document.createElement('button'); edit.type = 'button'; edit.textContent = 'Edit copy'; edit.dataset.finishedAction = 'edit';
-    const remove = document.createElement('button'); remove.type = 'button'; remove.textContent = 'Delete'; remove.className = 'delete-finished'; remove.dataset.finishedAction = 'delete';
-    actions.append(edit, remove); item.append(copy, actions); list.appendChild(item);
-  });
-}
-
-function archiveCurrentDocument() {
-  const documents = finishedDocuments();
-  documents.unshift(currentDocument());
-  localStorage.setItem(FINISHED_KEY, JSON.stringify(documents.slice(0, 50)));
-  updateDocumentCounts();
-}
-
-function loadFinishedCopy(id) {
-  const documentRecord = finishedDocuments().find(item => item.id === id);
-  if (!documentRecord) return;
-  const format = content[documentRecord.format] ? documentRecord.format : 'letter';
-  $('#format').value = format; setFormat(format, false);
-  $('#title').value = documentRecord.title || content[format].title;
-  $('#recipient').value = documentRecord.recipient || '';
-  $('#subject').value = documentRecord.subject || '';
-  editor.value = documentRecord.text || '';
-  editor.setSelectionRange(editor.value.length, editor.value.length);
-  renderMirror(); updateStats(); saveDraft(); showDocumentView('drafts'); editor.focus();
-  notify('Finished document copied to drafts');
-}
-
-function deleteFinishedDocument(id) {
-  if (!window.confirm('Delete this finished document? This cannot be undone.')) return;
-  const documents = finishedDocuments().filter(item => item.id !== id);
-  localStorage.setItem(FINISHED_KEY, JSON.stringify(documents));
-  renderFinishedDocuments(); notify('Finished document deleted');
-}
-
-function openEmailModal() {
-  const draft = emailDraft();
-  $('#emailRecipientInput').value = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(draft.to) ? draft.to : '';
-  $('#emailRecipientInput').setCustomValidity('');
-  $('#emailSummarySubject').textContent = draft.subject || 'No subject';
-  $('#customProviderUrl').value = localStorage.getItem(CUSTOM_PROVIDER_KEY) || '';
-  $('#customProviderPanel').classList.add('hidden');
-  document.querySelector('[data-email-provider="custom"]').setAttribute('aria-expanded', 'false');
-  $('#emailModal').classList.remove('hidden');
-  document.body.classList.add('modal-open');
-  $('#emailRecipientInput').focus();
-}
-
-function closeEmailModal() {
-  $('#emailModal').classList.add('hidden');
-  document.body.classList.remove('modal-open');
-  $('#finishButton').focus();
-}
-
-function toggleCustomProvider() {
-  const panel = $('#customProviderPanel');
-  const opening = panel.classList.contains('hidden');
-  panel.classList.toggle('hidden', !opening);
-  document.querySelector('[data-email-provider="custom"]').setAttribute('aria-expanded', String(opening));
-  if (opening) $('#customProviderUrl').focus();
-}
-
-function openEmailProvider(provider) {
-  const draft = emailDraft();
-  const emailInput = $('#emailRecipientInput');
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(draft.to)) {
-    emailInput.setCustomValidity('Enter a valid recipient email address');
-    emailInput.reportValidity();
-    emailInput.focus();
+function adjustIssues(before, after, range, applying) {
+  const { start, end } = editedRange(before, after, range);
+  // Replacing the whole essay starts a new draft. Accepting a correction that
+  // spans the entire essay, however, still counts as handling that suggestion.
+  if (!applying && !wordCount(before.slice(0, start)) && !wordCount(before.slice(end))) {
+    current.issues = null;
     return;
   }
-  emailInput.setCustomValidity('');
-  $('#recipient').value = draft.to;
-  saveDraft();
-  const customTemplate = provider === 'custom' ? $('#customProviderUrl').value.trim() : '';
-  if (provider === 'custom') {
-    if (!/\{(?:to|subject|body)\}/.test(customTemplate)) {
-      $('#customProviderUrl').setCustomValidity('Include at least one placeholder: {to}, {subject}, or {body}');
-      $('#customProviderUrl').reportValidity();
-      $('#customProviderUrl').focus(); return;
+  for (const issue of current.issues) {
+    if (issue.handled || issue.end <= start) continue;
+    if (issue.start >= end) {
+      issue.start += after.length - before.length;
+      issue.end += after.length - before.length;
+      if (after.slice(issue.start, issue.end) === issue.quote) continue;
     }
-    const previewUrl = SwashCompletion.buildEmailComposeUrl(provider, draft, customTemplate);
-    try {
-      const parsed = new URL(previewUrl);
-      if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('Unsupported protocol');
-    } catch {
-      $('#customProviderUrl').setCustomValidity('Enter a valid http or https compose URL template');
-      $('#customProviderUrl').reportValidity();
-      $('#customProviderUrl').focus(); return;
-    }
-    $('#customProviderUrl').setCustomValidity('');
-    localStorage.setItem(CUSTOM_PROVIDER_KEY, customTemplate);
-  }
-  archiveCurrentDocument();
-  const url = SwashCompletion.buildEmailComposeUrl(provider, draft, customTemplate);
-  let fallbackCopy = null;
-  if (['qq', 'netease'].includes(provider)) {
-    try {
-      fallbackCopy = navigator.clipboard?.writeText(SwashCompletion.buildCompleteEmailText(draft)) || null;
-    } catch {
-      fallbackCopy = null;
-    }
-  }
-  window.open(url, '_blank', 'noopener,noreferrer');
-  closeEmailModal();
-  if (fallbackCopy) {
-    fallbackCopy
-      .then(() => notify('Email opened; complete draft copied as backup'))
-      .catch(() => notify('Email opened; use Copy complete email if fields are missing'));
-  } else {
-    notify('Email draft imported');
+    issue.handled = '原文已改';
   }
 }
 
-function closeDocumentMenu() {
-  $('#documentMenu').classList.add('hidden');
-  $('#moreButton').setAttribute('aria-expanded', 'false');
-}
-
-function toggleDocumentMenu() {
-  const opening = $('#documentMenu').classList.contains('hidden');
-  $('#documentMenu').classList.toggle('hidden', !opening);
-  $('#moreButton').setAttribute('aria-expanded', String(opening));
-  if (opening) document.querySelector('[data-doc-action="review"]').focus();
-}
-
-async function runDocumentAction(action) {
-  closeDocumentMenu();
-  if (action === 'review') return reviewDraft(true);
-  if (action === 'copy') {
-    const draftText = `${$('#title').value}\n\n${editor.value}`;
-    try { await navigator.clipboard.writeText(draftText); notify('Draft copied'); }
-    catch { notify('Clipboard access was blocked'); }
-    return;
+function renderMirror() {
+  const text = $('#mirrorText');
+  text.replaceChildren();
+  let offset = 0;
+  for (const issue of current.issues || []) {
+    if (issue.handled) continue;
+    const mark = document.createElement('span');
+    mark.className = 'review-mark ' + issue.severity;
+    mark.textContent = issue.quote;
+    text.append(current.text.slice(offset, issue.start), mark);
+    offset = issue.end;
   }
-  if (action === 'download') {
-    const safeName = ($('#title').value || 'swash-draft').replace(/[\\/:*?"<>|]+/g, '-').trim();
-    const blob = new Blob([editor.value], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a'); link.href = url; link.download = `${safeName}.txt`; link.click();
-    URL.revokeObjectURL(url); notify('Draft downloaded');
-    return;
+  text.append(current.text.slice(offset));
+  mirror.scrollTop = editor.scrollTop;
+}
+
+function renderStats(submitting = false) {
+  const count = wordCount(current.text);
+  $('#wordCount').textContent = count;
+  const code = inputError(current.text);
+  const invalid = code && (code !== 'empty' || submitting || current.text.trim());
+  $('#inputError').textContent = invalid ? errors[code] : '';
+  $('#counter').classList.toggle('error', Boolean(invalid));
+  editor.setAttribute('aria-invalid', String(Boolean(invalid)));
+  $('#copyDraft').disabled = !current.text;
+  $('#clearDraft').disabled = !current.text && !stored;
+  return code;
+}
+
+function forgetReview() {
+  draft.lastClear = draft.version;
+  draft.previousIssues = null;
+  draft.issues = null;
+  draft.note = '';
+}
+
+function updateText(range, applying = false) {
+  const previous = current.text;
+  current.text = editor.value;
+  if (current.text === previous) return;
+  current.version++;
+  current.note = '';
+  if (current.text && current.issues?.length) adjustIssues(previous, current.text, range, applying);
+  else current.issues = null;
+  if (current === draft) {
+    if (!draft.text.trim()) forgetReview();
+    dirty = true;
+    saveDraft();
   }
-  if (action === 'clear' && window.confirm('Clear this draft? This cannot be undone.')) {
-    editor.value = ''; $('#subject').value = ''; $('#recipient').value = ''; $('#title').value = 'Untitled letter';
-    reviewIssues = []; currentIntent = ''; renderMirror(); renderReview(); updateStats(); saveDraft(); editor.focus(); notify('Draft cleared');
-  }
+  renderStats();
+  renderMirror();
+  renderReview();
 }
 
-function friendlyModelError(message) {
-  if (/connection|reach model|1005[34]|network|fetch/i.test(message || '')) {
-    return '模型服务连接暂时中断，系统已自动重试，请稍后再试。';
-  }
-  return message || '模型服务暂时不可用，请稍后再试。';
+let completion = '';
+
+function showCompletion(suffix = '') {
+  completion = suffix;
+  $('#ghostText').textContent = suffix;
+  $('#suggestionBar').hidden = !suffix;
+  $('#barText').textContent = suffix ? current.text.match(/[A-Za-z'-]+$/)[0] + suffix : '';
+  mirror.scrollTop = editor.scrollTop;
 }
 
-function renderPhrases() {
-  const phrases = content[$('#format').value].phrases;
-  $('#phraseList').innerHTML = phrases.map((phrase, index) => {
-    const shifted = phrases[(index + phraseOffset) % phrases.length];
-    return `<button type="button" data-phrase="${shifted.replace(/"/g, '&quot;')}">${shifted.trim()}...</button>`;
-  }).join('');
-  document.querySelectorAll('[data-phrase]').forEach(button => button.addEventListener('click', () => {
-    const range = currentTextRange();
-    const phrase = `${button.dataset.phrase.trim()} `;
-    editor.setRangeText(phrase, range.start, range.end, 'end');
-    reviewIssues = []; renderMirror(); editor.focus(); updateStats(); scheduleCompletion(); scheduleReview(); saveDraft(); notify('Current sentence replaced');
-  }));
+function atEnd() {
+  return editor.selectionStart === current.text.length && editor.selectionEnd === current.text.length;
 }
 
-function currentTextRange() {
-  return SwashCompletion.getSentenceRange(editor.value, editor.selectionStart, editor.selectionEnd);
+function acceptCompletion() {
+  if (!completion || !atEnd()) return showCompletion();
+  const start = current.text.length;
+  editor.setRangeText(completion, start, start, 'end');
+  showCompletion();
+  updateText({ start, end: start });
+  editor.focus();
 }
 
-function openAssist(title) {
-  $('#assistTitle').textContent = title;
-  $('#assistContent').innerHTML = '<span class="assist-loading">Thinking...</span>';
-  $('#assistResult').classList.remove('hidden');
-}
-
-async function requestAssist(action) {
-  const isSubject = action === 'polish_subject';
-  const range = isSubject ? null : currentTextRange();
-  const text = isSubject ? $('#subject').value.trim() : range.text;
-  if (!text) return notify(isSubject ? 'Write a subject first' : 'Select some text or place the cursor in a sentence');
-  assistRange = range;
-  openAssist(isSubject ? 'Subject ideas 标题建议' : action === 'polish_text' ? 'Polished versions 正文润色' : action === 'simplify' ? 'Simpler English 简单表达' : 'Meaning and usage 翻译与解释');
-  try {
-    const response = await fetch('/api/assist', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action, text, context: editor.value, level: currentLevel })
-    });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error || 'Writing help failed');
-    if (isSubject) renderSubjectIdeas(data.suggestions || []);
-    else if (action === 'polish_text') renderTextIdeas(data.suggestions || []);
-    else renderExplanation(data, action === 'simplify');
-  } catch (error) {
-    $('#assistContent').textContent = friendlyModelError(error.message);
-  }
-}
-
-function renderSubjectIdeas(suggestions) {
-  const container = $('#assistContent');
-  container.textContent = '';
-  const list = document.createElement('div');
-  list.className = 'subject-options';
-  suggestions.forEach(suggestion => {
-    const button = document.createElement('button');
-    button.type = 'button'; button.className = 'subject-option';
-    const title = document.createElement('strong'); title.textContent = suggestion.text;
-    const note = document.createElement('small'); note.textContent = `${suggestion.meaning || ''}${suggestion.tone ? ` · ${suggestion.tone}` : ''}`;
-    button.append(title, note);
-    button.addEventListener('click', () => { $('#subject').value = suggestion.text; saveDraft(); notify('Subject updated'); });
-    list.appendChild(button);
-  });
-  if (!suggestions.length) container.textContent = 'No subject suggestions returned.';
-  else container.appendChild(list);
-}
-
-function renderTextIdeas(suggestions) {
-  const container = $('#assistContent');
-  container.textContent = '';
-  const list = document.createElement('div');
-  list.className = 'subject-options text-options';
-  suggestions.forEach(suggestion => {
-    const button = document.createElement('button');
-    button.type = 'button'; button.className = 'subject-option';
-    const title = document.createElement('strong'); title.textContent = suggestion.text;
-    const note = document.createElement('small'); note.textContent = `${suggestion.meaning || ''}${suggestion.tone ? ` · ${suggestion.tone}` : ''}`;
-    button.append(title, note);
-    button.addEventListener('click', () => {
-      if (!assistRange) return;
-      editor.setRangeText(suggestion.text, assistRange.start, assistRange.end, 'end');
-      editor.focus(); updateStats(); scheduleCompletion(); saveDraft(); notify('Text polished');
-    });
-    list.appendChild(button);
-  });
-  if (!suggestions.length) container.textContent = 'No alternatives returned.';
-  else container.appendChild(list);
-}
-
-function renderExplanation(data, emphasizeSimple) {
-  const container = $('#assistContent');
-  container.textContent = '';
-  [['中文', data.translation], ['说明', data.explanation], ['简单表达', data.simpler]].forEach(([label, value]) => {
-    if (!value) return;
-    const row = document.createElement('p');
-    const tag = document.createElement('span'); tag.className = 'assist-label'; tag.textContent = label;
-    row.append(tag, document.createTextNode(value)); container.appendChild(row);
-  });
-  if (data.simpler && assistRange) {
-    const button = document.createElement('button'); button.type = 'button'; button.className = 'apply-simple';
-    button.textContent = emphasizeSimple ? 'Use this version 使用此表达' : 'Replace with simpler English';
-    button.addEventListener('click', () => {
-      editor.setRangeText(data.simpler, assistRange.start, assistRange.end, 'end');
-      editor.focus(); updateStats(); scheduleCompletion(); saveDraft(); notify('Text simplified');
-    });
-    container.appendChild(button);
-  }
-}
-
-function addChatMessage(role, content, extraClass = '') {
-  const message = document.createElement('div');
-  message.className = `chat-message ${role} ${extraClass}`.trim();
-  message.textContent = content;
-  $('#chatMessages').appendChild(message);
-  $('#chatMessages').scrollTop = $('#chatMessages').scrollHeight;
-  return message;
-}
-
-async function sendChat(message) {
-  const text = message.trim();
-  if (!text) return;
-  addChatMessage('user', text);
-  $('#chatInput').value = '';
-  const thinking = addChatMessage('assistant', '正在结合你的草稿思考...', 'thinking');
-  const hasSelection = editor.selectionStart !== editor.selectionEnd;
-  const selection = hasSelection ? editor.value.slice(editor.selectionStart, editor.selectionEnd) : '';
-  try {
-    const response = await fetch('/api/chat', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message: text, context: `Subject: ${$('#subject').value}\n\n${editor.value}`, selection, history: chatHistory })
-    });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error || 'Chat failed');
-    thinking.remove();
-    addChatMessage('assistant', data.reply);
-    chatHistory.push({ role: 'user', content: text }, { role: 'assistant', content: data.reply });
-    if (chatHistory.length > 8) chatHistory.splice(0, chatHistory.length - 8);
-  } catch (error) {
-    thinking.classList.remove('thinking');
-    thinking.textContent = friendlyModelError(error.message);
-  }
-}
-
-function setFormat(format, reset = true) {
-  const preset = content[format];
-  $('#documentType').textContent = preset.eyebrow;
-  $('#finishButton').firstChild.textContent = `${preset.finish} `;
-  $('#addressFields').classList.toggle('hidden', format !== 'letter');
-  $('#editorWrap').classList.toggle('standalone', format !== 'letter');
-  if (reset) { $('#title').value = preset.title; editor.value = preset.text; }
-  reviewIssues = []; currentIntent = ''; renderMirror(); renderReview();
-  phraseOffset = 0; renderPhrases(); updateStats(); scheduleCompletion(); scheduleReview(); saveDraft();
-}
-
-function acceptSuggestion() {
-  if (!activeSuggestion) return;
-  editor.setRangeText(activeSuggestion, editor.selectionStart, editor.selectionEnd, 'end');
-  dismissedValue = ''; reviewIssues = []; renderMirror(); updateStats(); clearSuggestion(); saveDraft(); scheduleReview(); editor.focus();
-  setTimeout(scheduleCompletion, 50);
-}
-
-editor.addEventListener('input', () => { dismissedValue = ''; reviewIssues = []; renderMirror(); updateStats(); scheduleCompletion(); scheduleReview(); saveDraft(); });
-editor.addEventListener('click', scheduleCompletion);
+editor.addEventListener('input', event => {
+  updateText(selection);
+  selection = undefined;
+  showCompletion(!event.isComposing && atEnd() ? getWordSuggestion(current.text.slice(-128)) : '');
+});
 editor.addEventListener('scroll', () => { mirror.scrollTop = editor.scrollTop; });
+editor.addEventListener('selectionchange', () => {
+  if (!atEnd()) showCompletion();
+});
 editor.addEventListener('keydown', event => {
-  if (event.key === 'Tab' && activeSuggestion) { event.preventDefault(); acceptSuggestion(); }
-  if (event.key === 'Escape' && activeSuggestion) { dismissedValue = editor.value; clearSuggestion(); }
-});
-
-document.querySelectorAll('[data-level]').forEach(button => button.addEventListener('click', () => {
-  document.querySelectorAll('[data-level]').forEach(item => item.classList.remove('selected'));
-  button.classList.add('selected'); currentLevel = button.dataset.level; dismissedValue = ''; scheduleCompletion();
-}));
-
-document.querySelectorAll('[data-completion]').forEach(button => button.addEventListener('click', () => {
-  document.querySelectorAll('[data-completion]').forEach(item => item.classList.remove('selected'));
-  button.classList.add('selected'); completionMode = button.dataset.completion; dismissedValue = ''; scheduleCompletion();
-}));
-
-function draftHasUserText() {
-  const text = editor.value.trim();
-  return Boolean(text) && !Object.values(content).some(preset => preset.text.trim() === text);
-}
-
-function startNewDraft() {
-  if (draftHasUserText() && !window.confirm('Start a new draft? Your current draft will be replaced. This cannot be undone.')) return;
-  showDocumentView('drafts'); setFormat($('#format').value);
-}
-
-$('#format').addEventListener('change', event => setFormat(event.target.value, !draftHasUserText()));
-$('#relationship').addEventListener('change', scheduleCompletion);
-$('#tone').addEventListener('change', scheduleCompletion);
-$('#newDraftButton').addEventListener('click', startNewDraft);
-$('#archiveNewDraft').addEventListener('click', startNewDraft);
-$('#draftsNav').addEventListener('click', () => showDocumentView('drafts'));
-$('#finishedNav').addEventListener('click', () => showDocumentView('finished'));
-$('#finishedList').addEventListener('click', event => {
-  const action = event.target.closest('[data-finished-action]');
-  if (!action) return;
-  const item = action.closest('[data-finished-id]');
-  if (action.dataset.finishedAction === 'edit') loadFinishedCopy(item.dataset.finishedId);
-  else deleteFinishedDocument(item.dataset.finishedId);
-});
-$('#refreshPhrases').addEventListener('click', () => { phraseOffset = (phraseOffset + 1) % 3; renderPhrases(); notify('Phrase ideas refreshed'); });
-$('#reviewDraft').addEventListener('click', () => reviewDraft(true));
-$('#finishButton').addEventListener('click', () => {
-  if ($('#format').value === 'letter') openEmailModal();
-  else {
-    archiveCurrentDocument(); showDocumentView('finished');
-    notify(`${content[$('#format').value].finish} saved to Finished`);
+  if (event.isComposing || !completion) return;
+  if (event.key === 'Tab' && !event.shiftKey && atEnd()) {
+    event.preventDefault();
+    acceptCompletion();
+  } else if (event.key === 'Escape' || event.key === 'Tab' || event.key.startsWith('Arrow')) {
+    showCompletion();
   }
 });
-$('#themeButton').addEventListener('click', () => document.body.classList.toggle('dark'));
+$('#suggestionBar').addEventListener('click', acceptCompletion);
 
-function setCoachOpen(open) {
-  const panel = $('#writingCoach');
-  panel.classList.toggle('closed', !open);
-  panel.classList.toggle('open', open);
-  document.body.classList.toggle('coach-closed', !open);
-  $('#coachToggle').setAttribute('aria-expanded', String(open));
+const severityLabels = { error: '明确错误', suggestion: '可选表达' };
+
+function issueElement(issue, readOnly = false) {
+  const item = $('#issueTemplate').content.firstElementChild.cloneNode(true);
+  item.classList.add(issue.severity);
+  item.querySelector('h3').textContent = severityLabels[issue.severity]
+    + (issue.handled ? ' · ' + issue.handled : '');
+  item.querySelector('del').textContent = issue.quote;
+  item.querySelector('ins').textContent = issue.replacement;
+  item.querySelector('p').textContent = issue.message;
+  if (readOnly || issue.handled) {
+    item.querySelector('.issue-actions').remove();
+  } else {
+    item.querySelector('.issue-apply').addEventListener('click', () => handleIssue(issue, 'apply'));
+    item.querySelector('.issue-edit').addEventListener('click', () => handleIssue(issue, 'edit'));
+    item.querySelector('.issue-skip').addEventListener('click', () => handleIssue(issue, 'skip'));
+  }
+  return item;
 }
 
-$('#closeCoach').addEventListener('click', () => setCoachOpen(false));
-$('#coachToggle').addEventListener('click', () => setCoachOpen($('#writingCoach').classList.contains('closed')));
-document.querySelectorAll('#title, #recipient, #subject').forEach(input => input.addEventListener('input', saveDraft));
-
-async function copyInvite() {
-  const link = `${location.href.split('#')[0]}#write-together`;
-  try { await navigator.clipboard.writeText(link); notify('Invite link copied'); }
-  catch { notify('Invite link: ' + link); }
+function handleIssue(issue, action) {
+  const index = current.issues.filter(item => !item.handled).indexOf(issue);
+  if (index < 0 || editor.value !== current.text
+    || editor.value.slice(issue.start, issue.end) !== issue.quote) {
+    notify('原文已变动，请手动核对。');
+    return;
+  }
+  showCompletion();
+  if (action === 'edit') {
+    editor.focus();
+    editor.setSelectionRange(issue.start, issue.end);
+    const mark = mirror.querySelectorAll('.review-mark')[index];
+    editor.scrollTop = mark.offsetTop - editor.clientHeight / 3;
+    return;
+  }
+  if (action === 'apply') {
+    issue.handled = '已采纳';
+    editor.setRangeText(issue.replacement, issue.start, issue.end, 'end');
+    updateText(issue, true);
+  } else {
+    issue.handled = '已跳过';
+    renderMirror();
+    renderReview();
+  }
+  const remaining = document.querySelectorAll('#issueList .issue-apply');
+  (remaining[index] || remaining[index - 1] || $('#reviewTitle')).focus();
+  notify(issue.handled);
 }
-$('#shareButton').addEventListener('click', copyInvite);
-suggestionBar.addEventListener('click', acceptSuggestion);
-$('#polishSubject').addEventListener('click', () => requestAssist('polish_subject'));
-$('#polishText').addEventListener('click', () => requestAssist('polish_text'));
-$('#explainText').addEventListener('click', () => requestAssist('explain'));
-$('#simplifyText').addEventListener('click', () => requestAssist('simplify'));
-$('#closeAssist').addEventListener('click', () => $('#assistResult').classList.add('hidden'));
-$('#closeEmailModal').addEventListener('click', closeEmailModal);
-$('#emailBackdrop').addEventListener('click', closeEmailModal);
-$('#emailRecipientInput').addEventListener('input', event => event.currentTarget.setCustomValidity(''));
-$('#customProviderUrl').addEventListener('input', event => event.currentTarget.setCustomValidity(''));
-document.querySelectorAll('[data-email-provider]').forEach(button => button.addEventListener('click', () => {
-  if (button.dataset.emailProvider === 'custom') toggleCustomProvider();
-  else openEmailProvider(button.dataset.emailProvider);
-}));
-$('#openCustomProvider').addEventListener('click', () => openEmailProvider('custom'));
-$('#copyEmailDraft').addEventListener('click', async () => {
-  const draft = emailDraft();
-  const completeEmail = SwashCompletion.buildCompleteEmailText(draft);
-  try { await navigator.clipboard.writeText(completeEmail); notify('Complete email copied'); }
-  catch { notify('Clipboard access was blocked'); }
-});
-$('#moreButton').addEventListener('click', event => { event.stopPropagation(); toggleDocumentMenu(); });
-document.querySelectorAll('[data-doc-action]').forEach(button => button.addEventListener('click', () => runDocumentAction(button.dataset.docAction)));
-document.addEventListener('click', event => {
-  if (!event.target.closest('.more-menu-wrap')) closeDocumentMenu();
-});
-document.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && !$('#emailModal').classList.contains('hidden')) closeEmailModal();
-  if (event.key === 'Escape' && !$('#documentMenu').classList.contains('hidden')) { closeDocumentMenu(); $('#moreButton').focus(); }
-});
-document.querySelectorAll('[data-coach-tab]').forEach(button => button.addEventListener('click', () => {
-  document.querySelectorAll('[data-coach-tab]').forEach(item => item.classList.remove('active'));
-  button.classList.add('active');
-  const chatOpen = button.dataset.coachTab === 'chat';
-  $('#coachView').classList.toggle('hidden', chatOpen);
-  $('#chatView').classList.toggle('hidden', !chatOpen);
-  if (chatOpen) $('#chatInput').focus();
-}));
-$('#chatForm').addEventListener('submit', event => { event.preventDefault(); sendChat($('#chatInput').value); });
-document.querySelectorAll('[data-chat-prompt]').forEach(button => button.addEventListener('click', () => sendChat(button.dataset.chatPrompt)));
 
-const saved = localStorage.getItem('swash-draft');
-if (saved) {
+function renderReview() {
+  const { issues, previousIssues, note } = current;
+  const open = (issues || []).filter(issue => !issue.handled);
+  const handled = (issues || []).filter(issue => issue.handled);
+  const waiting = current === draft && pending;
+  const status = $('#reviewStatus');
+  status.classList.toggle('error', Boolean(note));
+  let message;
+  if (waiting) message = '正在批改提交的版本，请稍候。';
+  else if (note === errors.budget_limit) message = note + '本次未扣个人次数。';
+  else if (note) message = note;
+  else if (open.length) message = `还有 ${open.length} 处待处理。你可以逐条决定怎么改。`;
+  else if (handled.length) message = '已处理全部建议。检查一下改好的作文，就可以复制全文了。';
+  else if (issues) message = '本次批改没有发现明显问题。';
+  else if (previousIssues) message = '提交后正文已改动。当前版本尚未批改，上一版的反馈仅供参考。';
+  else message = `尚未批改。提交后会在原文标出最多 ${MAX_ISSUES} 处，并用中文解释修改理由。`;
+  if (message !== status.textContent) status.textContent = message;
+  $('#issueList').replaceChildren(...open.map(issue => issueElement(issue)));
+  $('#processedList').replaceChildren(...handled.map(issue => issueElement(issue)));
+  $('#processed').hidden = !handled.length;
+  $('#processedLabel').textContent = `已处理 ${handled.length} 处`;
+  $('#copyReview').hidden = !issues?.length;
+  $('#previousReview').hidden = !previousIssues;
+  $('#previousList').replaceChildren(...(previousIssues || []).map(issue => issueElement(issue, true)));
+  if (previousIssues?.length === 0) $('#previousList').textContent = '上一版未发现明显问题。';
+  $('#preview').hidden = current === example || waiting || Boolean(issues || previousIssues);
+}
+
+function showDocument(next) {
+  const personal = next === draft;
+  current = next;
+  showCompletion();
+  selection = undefined;
+  editor.value = next.text;
+  editor.setSelectionRange(0, 0);
+  editor.scrollTop = 0;
+  $('#documentType').textContent = personal ? '我的英语作文' : 'My first chemistry experiment';
+  $('#documentType').lang = personal ? 'zh-CN' : 'en';
+  $('#exampleButton').textContent = personal ? '试试示例' : '返回我的作文';
+  $('#submission').hidden = !personal;
+  $('#clearDraft').hidden = !personal;
+  $('#resetExample').hidden = personal;
+  $('#exampleFooter').hidden = personal;
+  $('#processed').open = false;
+  renderSaveStatus();
+  renderStats();
+  renderMirror();
+  renderReview();
+}
+
+function switchDocument() {
+  saveDraft();
+  showDocument(current === draft ? example : draft);
+  $('#documentType').focus();
+}
+
+$('#exampleButton').addEventListener('click', switchDocument);
+$('#openExample').addEventListener('click', switchDocument);
+$('#jumpToReview').addEventListener('click', () => $('#reviewTitle').focus());
+$('#resetExample').addEventListener('click', () => {
+  example = newExample();
+  showDocument(example);
+});
+$('#clearDraft').addEventListener('click', () => {
+  if (current !== draft || !window.confirm('确定清空这篇作文和批改建议吗？清空后无法恢复。')) return;
+  draft.text = '';
+  draft.version++;
+  forgetReview();
+  dirty = true;
+  saveDraft();
+  showDocument(draft);
+  editor.focus();
+});
+
+async function copy(text, success) {
   try {
-    const draft = JSON.parse(saved);
-    $('#format').value = draft.format || 'letter'; setFormat($('#format').value, false);
-    $('#title').value = draft.title || content[$('#format').value].title;
-    editor.value = draft.text || content[$('#format').value].text;
-    $('#recipient').value = draft.recipient || ''; $('#subject').value = draft.subject || '';
-  } catch { setFormat('letter'); }
-} else { setFormat('letter', false); }
-editor.setSelectionRange(editor.value.length, editor.value.length);
-renderMirror();
-updateStats(); renderPhrases(); scheduleCompletion(); checkModel();
-updateDocumentCounts();
-setCoachOpen(window.innerWidth > 1050);
+    await navigator.clipboard.writeText(text);
+    notify(success);
+  } catch {
+    if (text === current.text) {
+      editor.focus();
+      editor.select();
+      notify('无法访问剪贴板，已选中全文，请手动复制。');
+    } else {
+      notify('无法访问剪贴板，请选中建议后手动复制。');
+    }
+  }
+}
+
+function formatReview(issues) {
+  return issues.map(issue =>
+    [severityLabels[issue.severity], issue.quote, issue.replacement, issue.message].join('\n')
+  ).join('\n\n');
+}
+
+$('#copyDraft').addEventListener('click', () => copy(current.text, '已复制全文'));
+$('#copyReview').addEventListener('click', () => copy(formatReview(current.issues), '已复制批改建议'));
+$('#copyPrevious').addEventListener('click', () => {
+  const feedback = formatReview(current.previousIssues) || '上一版未发现明显问题。';
+  copy('上一版批改反馈\n\n' + feedback, '已复制上一版反馈');
+});
+$('#themeButton').addEventListener('click', event => {
+  const dark = document.body.classList.toggle('dark');
+  event.currentTarget.setAttribute('aria-pressed', String(dark));
+});
+
+const errors = {
+  empty: '请先写下或粘贴一段英文。',
+  too_large: `正文超过 ${MAX_BYTES} 字节，请缩短后再提交。`,
+  too_long: `每篇最多 ${MAX_WORDS} 个英文单词，请缩短后再提交。`,
+  invalid: '无法提交，请检查浏览器是否允许本站使用 Cookie，再刷新额度。',
+  paused: '在线批改暂时关闭。你仍可编辑、复制或试用示例。',
+  browser_limit: '本浏览器今天的免费批改次数已用完。',
+  site_limit: '全站今天的免费批改次数已用完。',
+  budget_limit: '全站本月的免费批改额度已用完。',
+  busy: '本浏览器已有一篇作文正在批改，请稍后再试。',
+  slow_down: '提交过于频繁，请稍后再试。',
+  timeout: '批改超时，请稍后再试。',
+  unavailable: '暂时无法完成批改，请稍后再试。',
+  invalid_result: '批改结果不完整或无法核对原文，请稍后再试。'
+};
+
+function readQuota(data) {
+  if (typeof data?.enabled !== 'boolean' || ![0, 1].includes(data.remaining)
+    || !Number.isInteger(data.siteRemaining) || data.siteRemaining < 0 || data.siteRemaining > DAILY_CALLS
+    || typeof data.resetAt !== 'string' || !Number.isFinite(Date.parse(data.resetAt))) return null;
+  const { enabled, remaining, siteRemaining, resetAt, budgetResetAt } = data;
+  if (budgetResetAt != null
+    && (typeof budgetResetAt !== 'string' || !Number.isFinite(Date.parse(budgetResetAt)))) return null;
+  if (data.code === 'budget_limit' && !budgetResetAt) return null;
+  return { enabled, remaining, siteRemaining, resetAt, budgetResetAt };
+}
+
+function canReview() {
+  return quota?.enabled && !quota.budgetResetAt && quota.remaining > 0 && quota.siteRemaining > 0
+    && Date.parse(quota.resetAt) > Date.now();
+}
+
+let resetTimer;
+function renderQuota() {
+  clearTimeout(resetTimer);
+  const allowed = canReview();
+  let summary;
+  if (checking) summary = '正在查询今日额度…';
+  else if (pending) summary = '正在批改提交的版本…';
+  else if (!quota) summary = '未能确认剩余额度，请刷新额度。';
+  else if (!quota.enabled && !quota.budgetResetAt) summary = errors.paused;
+  else {
+    const monthly = Boolean(quota.budgetResetAt);
+    const reset = new Date(quota.budgetResetAt || quota.resetAt);
+    const delay = reset.getTime() - Date.now();
+    if (delay <= 0) {
+      summary = monthly ? '已到月额度恢复时间，请刷新额度。' : '已到每日重置时间，请刷新额度。';
+    } else if (!allowed) {
+      const time = reset.toLocaleString('zh-CN', {
+        timeZone: 'Asia/Shanghai', year: monthly ? 'numeric' : undefined, month: 'long', day: 'numeric',
+        hour: '2-digit', minute: '2-digit', hour12: false
+      });
+      const reason = monthly ? errors.budget_limit : !quota.remaining ? errors.browser_limit : errors.site_limit;
+      summary = `${reason}北京时间 ${time} 恢复。`;
+    }
+    // A month can exceed the timer limit. Repaint locally, never poll the service.
+    if (delay > 0) resetTimer = setTimeout(renderQuota, Math.min(delay + 50, 86400000));
+  }
+  if (summary) {
+    $('#quota').textContent = summary;
+  } else {
+    const browser = document.createElement('span');
+    const site = document.createElement('span');
+    browser.textContent = `本浏览器今日剩 ${quota.remaining} / 1 篇`;
+    site.textContent = `全站剩 ${quota.siteRemaining} / ${DAILY_CALLS} 次`;
+    $('#quota').replaceChildren(browser, site);
+  }
+  $('#refreshStatus').hidden = Boolean(allowed) || checking || pending;
+  $('#reviewDraft').disabled = !allowed || checking || pending;
+  $('#reviewLabel').textContent = pending ? '批改中…' : '批改这篇';
+}
+
+async function request(path, options, timeout) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
+  try {
+    const response = await fetch(path, {
+      ...options, cache: 'no-store', redirect: 'error', signal: controller.signal
+    });
+    return { ok: response.ok, data: await response.json() };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function refreshStatus() {
+  if (checking || pending || current !== draft) return;
+  checking = true;
+  renderQuota();
+  try {
+    const { ok, data } = await request('/api/status', {}, 10000);
+    quota = (ok || data?.budgetResetAt) ? readQuota(data) : null;
+    if (quota && !quota.budgetResetAt && draft.note === errors.budget_limit) {
+      draft.note = '';
+      if (current === draft) renderReview();
+    }
+  } catch {
+    quota = null;
+  } finally {
+    checking = false;
+    renderQuota();
+  }
+}
+
+async function reviewDraft(event) {
+  if (event.detail > 1 || pending || checking || current !== draft) return;
+  if (!canReview()) return renderQuota();
+  if (renderStats(true)) {
+    editor.focus();
+    return;
+  }
+  const { text, version } = draft;
+  const resetAt = quota.resetAt;
+  pending = true;
+  draft.note = '';
+  showCompletion();
+  renderQuota();
+  renderReview();
+  try {
+    const { ok, data } = await request('/api/review', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text })
+    }, 42000);
+    const responseQuota = readQuota(data);
+    // A review can cross UTC midnight. Keep its feedback, but request a new
+    // browser cookie only when the learner explicitly refreshes the allowance.
+    const crossedDay = responseQuota?.resetAt !== resetAt;
+    quota = crossedDay && !responseQuota?.budgetResetAt ? null : responseQuota;
+    // A clear discards even in-flight feedback, including after new text is typed.
+    if (version < draft.lastClear) return;
+    if (!ok || data?.code) {
+      const code = responseQuota?.budgetResetAt ? 'budget_limit' : data?.code;
+      draft.note = Object.hasOwn(errors, code) ? errors[code] : errors.unavailable;
+    } else if (!responseQuota || !validIssues(text, data.issues)) {
+      draft.note = errors.invalid_result;
+    } else if (version !== draft.version) {
+      draft.previousIssues = data.issues;
+    } else {
+      draft.previousIssues = null;
+      draft.issues = data.issues;
+    }
+  } catch {
+    quota = null;
+    if (version === draft.version) draft.note = '未收到完整的批改结果，请检查网络并刷新额度。';
+  } finally {
+    pending = false;
+    renderQuota();
+    if (current === draft) {
+      renderMirror();
+      renderReview();
+      if (version === draft.version && document.activeElement !== editor) $('#reviewTitle').focus();
+    }
+  }
+}
+
+$('#refreshStatus').addEventListener('click', refreshStatus);
+$('#reviewDraft').addEventListener('click', reviewDraft);
+$('#wordLimit').textContent = MAX_WORDS;
+$('#counter').title = `每篇最多 ${MAX_WORDS} 个英文单词，且不超过 ${MAX_BYTES} 字节。`;
+$('#previewIssue').append(issueElement(example.issues[0], true));
+restoreDraft();
+showDocument(draft);
+editor.disabled = false;
+refreshStatus();

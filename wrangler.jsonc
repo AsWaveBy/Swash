@@ -1,6 +1,9 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "swash",
+  "name": "swash-public-beta",
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": { "enabled": false },
   "main": "worker.js",
   "compatibility_date": "2026-07-22",
   "assets": {
@@ -11,9 +14,13 @@
   "ai": {
     "binding": "AI"
   },
+  "durable_objects": {
+    "bindings": [{ "name": "QUOTA", "class_name": "ReviewQuota" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ReviewQuota"] }],
   "vars": {
-    "OPENAI_MODEL": "gpt-4.1-mini",
-    "OPENAI_AUTOCOMPLETE_MODEL": "gpt-4.1-mini",
-    "CLOUDFLARE_AI_MODEL": "@cf/meta/llama-3.1-8b-instruct-fp8"
+    "REVIEW_ENABLED": "false",
+    "AI_GATEWAY_ID": "swash-public-beta",
+    "CLOUDFLARE_AI_MODEL": "@cf/openai/gpt-oss-20b"
   }
 }
