@@ -1,11 +1,12 @@
 import { getWordSuggestion } from './completion.js';
 import { DAILY_CALLS, MAX_BYTES, MAX_ISSUES, MAX_WORDS, inputError, wordCount } from './limits.js';
+import { newEssay, newLibrary, essayTitle } from './essay.js';
+import { openLibrary } from './library.js';
+import { receiveReview, editText, decide, undo, canUndo } from './actions.js';
 
 const $ = selector => document.querySelector(selector);
 const editor = $('#editor');
 const mirror = $('#editorMirror');
-const draftKey = 'swash-draft';
-const draft = { text: '', version: 0, lastClear: 0, issues: null, previousIssues: null, note: '' };
 const exampleText = `During my first chemistry experiment, I watched a clear liquid turn bright blue. I was so excited that I forgot to look at the clock.
 
 Later, our teacher asked how long the color change had taken. I didn't wrote down the time. Neither did my lab partner.
@@ -32,12 +33,16 @@ function newExample() {
     issue.start = exampleText.indexOf(issue.quote);
     issue.end = issue.start + issue.quote.length;
   }
-  return { text: exampleText, version: 0, issues, note: '' };
+  const doc = newEssay(exampleText);
+  doc.title = 'My first chemistry experiment';
+  receiveReview(doc, exampleText, doc.version, issues);
+  return doc;
 }
 
 let example = newExample();
-let current = draft;
-let pending = false;
+let current;
+let pending;
+let saveError = '';
 let quota = null;
 let checking = false;
 let toastTimer;
@@ -48,152 +53,40 @@ function notify(message) {
   toastTimer = setTimeout(() => { $('#toast').textContent = ''; }, 2600);
 }
 
-// Preserve legacy metadata, including empty drafts. Never write during restoration.
-let stored;
-let metadata = {};
-let dirty = false;
-let saveError = '';
-
-function restoreDraft() {
-  try {
-    stored = localStorage.getItem(draftKey);
-    if (stored === null) return;
-    const saved = JSON.parse(stored);
-    if (typeof saved?.text !== 'string') throw new Error();
-    metadata = saved;
-    draft.text = saved.text.replace(/\r\n?/g, '\n');
-  } catch {
-    stored = undefined;
-    saveError = '无法读取本机草稿。为保护旧稿，当前内容不会保存，请及时复制全文。';
-  }
-}
-
 function renderSaveStatus() {
-  const personal = current === draft;
+  const personal = current !== example;
   $('#saveError').textContent = personal ? saveError : '';
   $('#saveStatus').textContent = !personal ? '本地示例' : saveError ? '未保存'
-    : draft.text ? '已保存在此浏览器' : '仅在此浏览器保存';
+    : current?.text ? '已保存在此浏览器' : '仅在此浏览器保存';
 }
 
-function warnBeforeLeaving(event) {
-  if (saveDraft()) return;
-  event.preventDefault();
-  event.returnValue = true;
-}
-
-function saveDraft() {
-  if (!dirty) return true;
-  try {
-    // A second tab may have edited or cleared the old draft since this tab opened.
-    if (stored !== undefined && stored === localStorage.getItem(draftKey)) {
-      if (draft.text) {
-        const next = JSON.stringify({ format: 'essay', ...metadata, text: draft.text });
-        localStorage.setItem(draftKey, next);
-        stored = next;
-      } else {
-        localStorage.removeItem(draftKey);
-        stored = null;
-        metadata = {};
-      }
-      dirty = false;
-      saveError = '';
-      window.removeEventListener('beforeunload', warnBeforeLeaving);
-    } else if (stored !== undefined) {
-      saveError = '其他页面已改动草稿。本页不会覆盖它，请先复制全文，再刷新页面。';
-    }
-  } catch {
-    saveError = '浏览器无法保存更改，请在离开前复制全文。';
-  }
-  if (dirty) window.addEventListener('beforeunload', warnBeforeLeaving);
+const library = await openLibrary(message => {
+  saveError = message;
   renderSaveStatus();
-  return !dirty;
-}
-
-window.addEventListener('pagehide', saveDraft);
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) saveDraft();
 });
-window.addEventListener('storage', event => {
-  if ((event.key === draftKey || event.key === null) && event.newValue !== stored) {
-    saveError = '其他页面已改动草稿。本页不会覆盖它，请先复制需要的内容，再刷新页面。';
-    renderSaveStatus();
-  }
-});
-
-// Offsets refer to the exact UTF-16 string submitted. Never search for a matching
-// phrase in a user's draft: two identical sentences can have different meanings.
-function validIssues(text, issues) {
-  if (!Array.isArray(issues) || issues.length > MAX_ISSUES) return false;
-  if (!issues.every(issue => issue && Number.isInteger(issue.start) && Number.isInteger(issue.end)
-    && issue.start >= 0 && issue.start < issue.end && issue.end <= text.length
-    && text.slice(issue.start, issue.end) === issue.quote && issue.quote.trim()
-    && typeof issue.replacement === 'string' && issue.replacement.trim()
-    && issue.replacement.trim() !== issue.quote.trim()
-    && typeof issue.message === 'string' && /\p{Script=Han}/u.test(issue.message)
-    && ['error', 'suggestion'].includes(issue.severity))) return false;
-  issues.sort((a, b) => a.start - b.start);
-  return issues.every((issue, index) => index === 0 || issue.start >= issues[index - 1].end);
-}
+const state = library.state;
+const activeEssay = () => state.essays.find(doc => doc.id === state.activeId);
+const source = id => state.essays.find(doc => doc.id === id);
+const cardsFor = doc => state.cards.filter(card => card.essayId === doc.id);
 
 let selection;
 editor.addEventListener('beforeinput', event => {
   selection = { start: editor.selectionStart, end: editor.selectionEnd, type: event.inputType };
 });
 
-function editedRange(before, after, range) {
-  const delta = after.length - before.length;
-  if (range && !range.type?.startsWith('history')) {
-    let { start, end } = range;
-    if (start === end && delta < 0 && range.type === 'deleteContentBackward') start += delta;
-    if (start === end && delta < 0 && range.type === 'deleteContentForward') end -= delta;
-    if (start >= 0 && end <= before.length && end + delta >= start
-      && after.startsWith(before.slice(0, start)) && after.endsWith(before.slice(end))) {
-      return { start, end };
-    }
-  }
-  // Undo, autocorrect and some input methods have no reliable beforeinput range.
-  // Treat all ambiguous overlapping prefix/suffix characters as changed.
-  const limit = Math.min(before.length, after.length);
-  let prefix = 0;
-  let suffix = 0;
-  while (prefix < limit && before[prefix] === after[prefix]) prefix++;
-  while (suffix < limit && before.at(-1 - suffix) === after.at(-1 - suffix)) suffix++;
-  return {
-    start: Math.min(prefix, limit - suffix),
-    end: before.length - Math.min(suffix, limit - prefix)
-  };
-}
-
-function adjustIssues(before, after, range, applying) {
-  const { start, end } = editedRange(before, after, range);
-  // Replacing the whole essay starts a new draft. Accepting a correction that
-  // spans the entire essay, however, still counts as handling that suggestion.
-  if (!applying && !wordCount(before.slice(0, start)) && !wordCount(before.slice(end))) {
-    current.issues = null;
-    return;
-  }
-  for (const issue of current.issues) {
-    if (issue.handled || issue.end <= start) continue;
-    if (issue.start >= end) {
-      issue.start += after.length - before.length;
-      issue.end += after.length - before.length;
-      if (after.slice(issue.start, issue.end) === issue.quote) continue;
-    }
-    issue.handled = '原文已改';
-  }
-}
-
 function renderMirror() {
   const text = $('#mirrorText');
   text.replaceChildren();
   let offset = 0;
-  for (const issue of current.issues || []) {
-    if (issue.handled) continue;
-    const mark = document.createElement('span');
-    mark.className = 'review-mark ' + issue.severity;
-    mark.textContent = issue.quote;
-    text.append(current.text.slice(offset, issue.start), mark);
-    offset = issue.end;
+  if (current.review && !current.review.readOnly) {
+    for (const issue of current.review.issues) {
+      if (issue.handled) continue;
+      const mark = document.createElement('span');
+      mark.className = 'review-mark ' + issue.severity;
+      mark.textContent = issue.quote;
+      text.append(current.text.slice(offset, issue.start), mark);
+      offset = issue.end;
+    }
   }
   text.append(current.text.slice(offset));
   mirror.scrollTop = editor.scrollTop;
@@ -208,33 +101,23 @@ function renderStats(submitting = false) {
   $('#counter').classList.toggle('error', Boolean(invalid));
   editor.setAttribute('aria-invalid', String(Boolean(invalid)));
   $('#copyDraft').disabled = !current.text;
-  $('#clearDraft').disabled = !current.text && !stored;
+  $('#clearDraft').disabled = !current.text && !current.review && !cardsFor(current).length;
   return code;
 }
 
-function forgetReview() {
-  draft.lastClear = draft.version;
-  draft.previousIssues = null;
-  draft.issues = null;
-  draft.note = '';
-}
-
-function updateText(range, applying = false) {
-  const previous = current.text;
-  current.text = editor.value;
-  if (current.text === previous) return;
-  current.version++;
-  current.note = '';
-  if (current.text && current.issues?.length) adjustIssues(previous, current.text, range, applying);
-  else current.issues = null;
-  if (current === draft) {
-    if (!draft.text.trim()) forgetReview();
-    dirty = true;
-    saveDraft();
-  }
+function renderDraft() {
+  $('#documentType').textContent = essayTitle(current);
   renderStats();
   renderMirror();
   renderReview();
+}
+
+function updateText(range) {
+  if (current.text === editor.value) return;
+  editText(current, editor.value, range);
+  if (!current.text.trim() && pending?.doc === current) pending.discarded = true;
+  if (current !== example) library.save();
+  renderDraft();
 }
 
 let completion = '';
@@ -282,7 +165,7 @@ $('#suggestionBar').addEventListener('click', acceptCompletion);
 
 const severityLabels = { error: '明确错误', suggestion: '可选表达' };
 
-function issueElement(issue, readOnly = false) {
+function feedbackElement(issue) {
   const item = $('#issueTemplate').content.firstElementChild.cloneNode(true);
   item.classList.add(issue.severity);
   item.querySelector('h3').textContent = severityLabels[issue.severity]
@@ -290,18 +173,53 @@ function issueElement(issue, readOnly = false) {
   item.querySelector('del').textContent = issue.quote;
   item.querySelector('ins').textContent = issue.replacement;
   item.querySelector('p').textContent = issue.message;
-  if (readOnly || issue.handled) {
+  return item;
+}
+
+function savedCard(issue) {
+  return state.cards.find(card => card.essayId === current.id
+    && card.reviewId === current.review.id && card.sourceStart === issue.sourceStart);
+}
+
+function issueElement(issue, preview = false) {
+  const item = feedbackElement(issue);
+  const bookmark = item.querySelector('.bookmark');
+  if (preview || current === example) bookmark.remove();
+  else {
+    const label = () => {
+      const saved = Boolean(savedCard(issue));
+      bookmark.textContent = saved ? '已收藏' : '收藏';
+      bookmark.setAttribute('aria-pressed', String(saved));
+      bookmark.title = saved ? '从错题本移除' : '收藏到错题本';
+    };
+    label();
+    bookmark.addEventListener('click', () => {
+      const previous = savedCard(issue);
+      if (previous) state.cards.splice(state.cards.indexOf(previous), 1);
+      else {
+        const { quote, replacement, message, severity, sourceStart } = issue;
+        state.cards.unshift({
+          id: crypto.randomUUID(), essayId: current.id, reviewId: current.review.id,
+          sourceStart, quote, replacement, message, severity, mastered: false
+        });
+      }
+      library.save();
+      label();
+      notify(previous ? '已从错题本移除' : '已加入错题本');
+    });
+  }
+  if (preview || current.review.readOnly || issue.handled) {
     item.querySelector('.issue-actions').remove();
   } else {
-    item.querySelector('.issue-apply').addEventListener('click', () => handleIssue(issue, 'apply'));
-    item.querySelector('.issue-edit').addEventListener('click', () => handleIssue(issue, 'edit'));
-    item.querySelector('.issue-skip').addEventListener('click', () => handleIssue(issue, 'skip'));
+    for (const action of ['apply', 'edit', 'skip']) {
+      item.querySelector('.issue-' + action).addEventListener('click', () => handleIssue(issue, action));
+    }
   }
   return item;
 }
 
 function handleIssue(issue, action) {
-  const index = current.issues.filter(item => !item.handled).indexOf(issue);
+  const index = current.review.issues.filter(item => !item.handled).indexOf(issue);
   if (index < 0 || editor.value !== current.text
     || editor.value.slice(issue.start, issue.end) !== issue.quote) {
     notify('原文已变动，请手动核对。');
@@ -315,92 +233,291 @@ function handleIssue(issue, action) {
     editor.scrollTop = mark.offsetTop - editor.clientHeight / 3;
     return;
   }
-  if (action === 'apply') {
-    issue.handled = '已采纳';
-    editor.setRangeText(issue.replacement, issue.start, issue.end, 'end');
-    updateText(issue, true);
-  } else {
-    issue.handled = '已跳过';
-    renderMirror();
-    renderReview();
-  }
+  if (!decide(current, issue, action)) return notify('原文已变动，请手动核对。');
+  syncEditor();
   const remaining = document.querySelectorAll('#issueList .issue-apply');
-  (remaining[index] || remaining[index - 1] || $('#reviewTitle')).focus();
-  notify(issue.handled);
+  (remaining[index] || remaining[index - 1] || $('#undo')).focus();
+  notify(action === 'apply' ? '已采纳' : '已跳过');
+}
+
+function syncEditor() {
+  const top = editor.scrollTop;
+  editor.value = current.text;
+  editor.scrollTop = top;
+  selection = undefined;
+  showCompletion();
+  if (current !== example) library.save();
+  renderDraft();
+}
+
+$('#undo').addEventListener('click', () => {
+  if (editor.value !== current.text || !undo(current)) return notify('正文有变化，无法撤销。');
+  syncEditor();
+  goToReview();
+  notify('已撤销上一步');
+});
+
+function reviewStatus(doc) {
+  const { review, note } = doc;
+  if (pending?.doc === doc && !pending.discarded) return '正在批改提交的版本…';
+  if (note) return note + (review ? ' 下面保留上次成功的反馈。' : '');
+  if (!review) return '尚未批改。提交后会在原文标出最多 ' + MAX_ISSUES + ' 处，并用中文解释修改理由。';
+  if (review.readOnly) return '提交后正文有改动。当前稿尚未批改，上次反馈仅供对照。';
+  const count = review.issues.filter(issue => !issue.handled).length;
+  if (count) return '还有 ' + count + ' 处待处理。你可以逐条决定怎么改。';
+  return review.issues.length ? '已处理全部建议。检查一下改好的作文，就可以复制全文了。'
+    : '本次批改没有发现明显问题。';
 }
 
 function renderReview() {
-  const { issues, previousIssues, note } = current;
-  const open = (issues || []).filter(issue => !issue.handled);
-  const handled = (issues || []).filter(issue => issue.handled);
-  const waiting = current === draft && pending;
+  const { review, note } = current;
+  const issues = review?.issues || [];
+  const open = issues.filter(issue => !issue.handled);
+  const handled = issues.filter(issue => issue.handled);
   const status = $('#reviewStatus');
   status.classList.toggle('error', Boolean(note));
-  let message;
-  if (waiting) message = '正在批改提交的版本，请稍候。';
-  else if (note === errors.budget_limit) message = note + '本次未扣个人次数。';
-  else if (note) message = note;
-  else if (open.length) message = `还有 ${open.length} 处待处理。你可以逐条决定怎么改。`;
-  else if (handled.length) message = '已处理全部建议。检查一下改好的作文，就可以复制全文了。';
-  else if (issues) message = '本次批改没有发现明显问题。';
-  else if (previousIssues) message = '提交后正文已改动。当前版本尚未批改，上一版的反馈仅供参考。';
-  else message = `尚未批改。提交后会在原文标出最多 ${MAX_ISSUES} 处，并用中文解释修改理由。`;
-  if (message !== status.textContent) status.textContent = message;
+  const message = reviewStatus(current);
+  if (status.textContent !== message) status.textContent = message;
   $('#issueList').replaceChildren(...open.map(issue => issueElement(issue)));
   $('#processedList').replaceChildren(...handled.map(issue => issueElement(issue)));
   $('#processed').hidden = !handled.length;
-  $('#processedLabel').textContent = `已处理 ${handled.length} 处`;
-  $('#copyReview').hidden = !issues?.length;
-  $('#previousReview').hidden = !previousIssues;
-  $('#previousList').replaceChildren(...(previousIssues || []).map(issue => issueElement(issue, true)));
-  if (previousIssues?.length === 0) $('#previousList').textContent = '上一版未发现明显问题。';
-  $('#preview').hidden = current === example || waiting || Boolean(issues || previousIssues);
+  $('#processedLabel').textContent = '已处理 ' + handled.length + ' 处';
+  $('#copyReview').hidden = !issues.length;
+  $('#compare').hidden = !review;
+  $('#undo').hidden = !canUndo(current);
+  $('#preview').hidden = Boolean(review || pending?.doc === current);
+}
+
+function goToReview() {
+  $('#reviewTitle').focus({ preventScroll: true });
+  $('.coach-panel').scrollIntoView({ block: 'start' });
+  const action = $('#issueList .issue-apply');
+  if (action && action.getBoundingClientRect().bottom > window.innerHeight) {
+    action.scrollIntoView({ block: 'center' });
+  }
 }
 
 function showDocument(next) {
-  const personal = next === draft;
   current = next;
+  const personal = current !== example;
   showCompletion();
   selection = undefined;
   editor.value = next.text;
   editor.setSelectionRange(0, 0);
   editor.scrollTop = 0;
-  $('#documentType').textContent = personal ? '我的英语作文' : 'My first chemistry experiment';
   $('#documentType').lang = personal ? 'zh-CN' : 'en';
   $('#exampleButton').textContent = personal ? '试试示例' : '返回我的作文';
   $('#submission').hidden = !personal;
+  $('#learning').hidden = !personal;
   $('#clearDraft').hidden = !personal;
   $('#resetExample').hidden = personal;
   $('#exampleFooter').hidden = personal;
   $('#processed').open = false;
   renderSaveStatus();
-  renderStats();
-  renderMirror();
-  renderReview();
+  renderDraft();
 }
 
 function switchDocument() {
-  saveDraft();
-  showDocument(current === draft ? example : draft);
+  if (current === example) {
+    const url = new URL(location.href);
+    url.searchParams.delete('example');
+    history.replaceState(null, '', url);
+    showDocument(activeEssay());
+    if (!quota) refreshStatus();
+  } else showDocument(example);
   $('#documentType').focus();
 }
 
 $('#exampleButton').addEventListener('click', switchDocument);
 $('#openExample').addEventListener('click', switchDocument);
-$('#jumpToReview').addEventListener('click', () => $('#reviewTitle').focus());
+$('#jumpToReview').addEventListener('click', goToReview);
 $('#resetExample').addEventListener('click', () => {
   example = newExample();
   showDocument(example);
+  $('#documentType').focus();
 });
-$('#clearDraft').addEventListener('click', () => {
-  if (current !== draft || !window.confirm('确定清空这篇作文和批改建议吗？清空后无法恢复。')) return;
-  draft.text = '';
-  draft.version++;
-  forgetReview();
-  dirty = true;
-  saveDraft();
-  showDocument(draft);
+
+function button(text, onClick) {
+  const el = document.createElement('button');
+  el.type = 'button';
+  el.textContent = text;
+  el.addEventListener('click', onClick);
+  return el;
+}
+
+function selectEssay(doc) {
+  state.activeId = doc.id;
+  library.save();
+  $('#library').close();
+  showDocument(doc);
   editor.focus();
+}
+
+async function commitRemoval(next) {
+  // Only leave the old essay once the deletion has been verified on disk.
+  if (document.body.inert) return;
+  document.body.inert = true;
+  $('#library').inert = true;
+  const saved = await library.save(next);
+  $('#library').inert = false;
+  document.body.inert = false;
+  $('#library').close();
+  if (!saved) {
+    window.alert('未能确认删除结果。' + saveError);
+    return;
+  }
+  showDocument(activeEssay());
+  editor.focus();
+}
+
+function removeEssay(doc, clear) {
+  const count = cardsFor(doc).length;
+  const verb = clear ? '清空' : '删除';
+  if (!window.confirm('确定' + verb + '「' + essayTitle(doc) + '」吗？原稿、改稿、批改反馈和关联的 '
+    + count + ' 条错题都会移除，无法恢复。')) return;
+  const cards = state.cards.filter(card => card.essayId !== doc.id);
+  const essays = recentEssays().filter(item => item !== doc);
+  // A new identity prevents a pending review from recreating deleted work.
+  if (clear || !essays.length) essays.unshift(newEssay());
+  const activeId = doc === current ? essays[0].id : current.id;
+  commitRemoval({ ...state, activeId, cards, essays });
+}
+
+function recentEssays() {
+  return [...state.essays].sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+function progress(doc) {
+  if (pending?.doc === doc && !pending.discarded) return '批改中';
+  if (doc.note) return '批改未成功';
+  if (!doc.review) return '尚未批改';
+  if (doc.review.readOnly) return '仅供对照';
+  const count = doc.review.issues.filter(issue => !issue.handled).length;
+  if (count) return count + ' 处待处理';
+  return doc.review.issues.length ? '已处理' : '已批改';
+}
+
+function renderLibrary() {
+  $('#essays').replaceChildren(...recentEssays().map(doc => {
+    const row = document.createElement('div');
+    row.className = 'essay-row';
+    const open = button(essayTitle(doc), () => selectEssay(doc));
+    if (doc === current) open.setAttribute('aria-current', 'true');
+    const meta = document.createElement('span');
+    const time = new Date(doc.updatedAt).toLocaleString('zh-CN', { dateStyle: 'short', timeStyle: 'short' });
+    meta.textContent = (doc === current ? '当前 · ' : '') + time + ' · ' + progress(doc);
+    open.append(meta);
+    const rename = button('改名', () => {
+      const name = window.prompt('作文标题（最多 48 个字，留空则用正文开头）', essayTitle(doc));
+      if (name === null) return;
+      doc.title = Array.from(name.trim()).slice(0, 48).join('');
+      doc.updatedAt = Date.now();
+      library.save();
+      renderLibrary();
+      $('#essays button').focus();
+      if (doc === current) $('#documentType').textContent = essayTitle(doc);
+    });
+    const remove = button('删除', () => removeEssay(doc, false));
+    remove.className = 'danger';
+    row.append(open, rename, remove);
+    return row;
+  }));
+}
+
+$('#openLibrary').addEventListener('click', () => {
+  renderLibrary();
+  $('#library').showModal();
+});
+$('#newEssay').addEventListener('click', () => {
+  const doc = newEssay();
+  state.essays.unshift(doc);
+  selectEssay(doc);
+});
+$('#clearDraft').addEventListener('click', () => removeEssay(current, true));
+$('#erase').addEventListener('click', () => {
+  if (!window.confirm('清除这个浏览器里的全部作文、原稿、改稿、反馈和错题？清除后无法恢复，批改额度不会重置。')) return;
+  commitRemoval(newLibrary());
+});
+
+function renderCards() {
+  const count = state.cards.filter(card => !card.mastered).length;
+  $('#cardSummary').textContent = state.cards.length
+    ? '共 ' + state.cards.length + ' 条，' + count + ' 条待复习。'
+    : '批改后，点建议旁的「收藏」，就能在这里复习原句、改法和原因。';
+  $('#cards').replaceChildren(...state.cards.map((card, i) => {
+    const item = feedbackElement(card);
+    item.querySelector('.bookmark').remove();
+    const origin = document.createElement('p');
+    origin.textContent = '来自「' + essayTitle(source(card.essayId)) + '」';
+    const mastered = button(card.mastered ? '已掌握' : '标记已掌握', () => {
+      card.mastered = !card.mastered;
+      library.save();
+      renderCards();
+      $('#cards').children[i].querySelector('button').focus();
+    });
+    mastered.setAttribute('aria-pressed', String(card.mastered));
+    const remove = button('移除', () => {
+      state.cards.splice(i, 1);
+      library.save();
+      renderCards();
+      ($('#cards').children[i]?.querySelector('button') || $('#cardsTitle')).focus();
+    });
+    item.querySelector('.issue-actions').replaceChildren(mastered, remove);
+    item.querySelector('p').after(origin);
+    return item;
+  }));
+}
+
+$('#openCards').addEventListener('click', () => {
+  renderCards();
+  $('#notebook').showModal();
+});
+$('#notebook').addEventListener('close', renderReview);
+for (const close of document.querySelectorAll('[data-close]')) {
+  close.addEventListener('click', () => close.closest('dialog').close());
+}
+
+// Match words in order so repeated phrases are compared in context. Limit work
+// for unusually large local edits (the personal editor itself has no size cap).
+function compareDrafts(before, after) {
+  const left = $('#original');
+  const right = $('#revised');
+  left.textContent = before;
+  right.textContent = after;
+  if (before === after) return '两份正文相同。';
+  if (before.length + after.length > 30000) return '改动较长，请直接对照两份正文。';
+  const tokenize = text => text.match(/[\p{L}\p{N}’']+|\s+|./gu) || [];
+  const a = tokenize(before);
+  const b = tokenize(after);
+  if ((a.length + 1) * (b.length + 1) > 4000000) return '改动较长，请直接对照两份正文。';
+  const lengths = Array.from({ length: a.length + 1 }, () => new Uint16Array(b.length + 1));
+  for (let i = a.length - 1; i >= 0; i--) {
+    for (let j = b.length - 1; j >= 0; j--) {
+      lengths[i][j] = a[i] === b[j] ? 1 + lengths[i + 1][j + 1]
+        : Math.max(lengths[i + 1][j], lengths[i][j + 1]);
+    }
+  }
+  left.replaceChildren();
+  right.replaceChildren();
+  let i = 0;
+  let j = 0;
+  while (i < a.length || j < b.length) {
+    if (a[i] === b[j]) {
+      left.append(a[i++]);
+      right.append(b[j++]);
+      continue;
+    }
+    const remove = j === b.length || (i < a.length && lengths[i + 1][j] >= lengths[i][j + 1]);
+    const mark = document.createElement(remove ? 'del' : 'ins');
+    mark.textContent = remove ? a[i++] : b[j++];
+    (remove ? left : right).append(mark);
+  }
+  return '原稿标出删去的内容，当前稿标出新增的内容。';
+}
+
+$('#compare').addEventListener('click', () => {
+  $('#compareSummary').textContent = compareDrafts(current.review.original, current.text);
+  $('#comparison').showModal();
 });
 
 async function copy(text, success) {
@@ -425,11 +542,7 @@ function formatReview(issues) {
 }
 
 $('#copyDraft').addEventListener('click', () => copy(current.text, '已复制全文'));
-$('#copyReview').addEventListener('click', () => copy(formatReview(current.issues), '已复制批改建议'));
-$('#copyPrevious').addEventListener('click', () => {
-  const feedback = formatReview(current.previousIssues) || '上一版未发现明显问题。';
-  copy('上一版批改反馈\n\n' + feedback, '已复制上一版反馈');
-});
+$('#copyReview').addEventListener('click', () => copy(formatReview(current.review.issues), '已复制批改建议'));
 $('#themeButton').addEventListener('click', event => {
   const dark = document.body.classList.toggle('dark');
   event.currentTarget.setAttribute('aria-pressed', String(dark));
@@ -502,8 +615,8 @@ function renderQuota() {
     site.textContent = `全站剩 ${quota.siteRemaining} / ${DAILY_CALLS} 次`;
     $('#quota').replaceChildren(browser, site);
   }
-  $('#refreshStatus').hidden = Boolean(allowed) || checking || pending;
-  $('#reviewDraft').disabled = !allowed || checking || pending;
+  $('#refreshStatus').hidden = Boolean(allowed) || checking || Boolean(pending);
+  $('#reviewDraft').disabled = !allowed || checking || Boolean(pending);
   $('#reviewLabel').textContent = pending ? '批改中…' : '批改这篇';
 }
 
@@ -521,16 +634,12 @@ async function request(path, options, timeout) {
 }
 
 async function refreshStatus() {
-  if (checking || pending || current !== draft) return;
+  if (checking || pending || current === example) return;
   checking = true;
   renderQuota();
   try {
     const { ok, data } = await request('/api/status', {}, 10000);
     quota = (ok || data?.budgetResetAt) ? readQuota(data) : null;
-    if (quota && !quota.budgetResetAt && draft.note === errors.budget_limit) {
-      draft.note = '';
-      if (current === draft) renderReview();
-    }
   } catch {
     quota = null;
   } finally {
@@ -540,16 +649,16 @@ async function refreshStatus() {
 }
 
 async function reviewDraft(event) {
-  if (event.detail > 1 || pending || checking || current !== draft) return;
+  if (event.detail > 1 || pending || checking || current === example) return;
   if (!canReview()) return renderQuota();
   if (renderStats(true)) {
     editor.focus();
     return;
   }
-  const { text, version } = draft;
+  const doc = current;
+  const { text, version } = doc;
   const resetAt = quota.resetAt;
-  pending = true;
-  draft.note = '';
+  pending = { doc };
   showCompletion();
   renderQuota();
   renderReview();
@@ -558,33 +667,32 @@ async function reviewDraft(event) {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text })
     }, 42000);
     const responseQuota = readQuota(data);
-    // A review can cross UTC midnight. Keep its feedback, but request a new
-    // browser cookie only when the learner explicitly refreshes the allowance.
+    // A review crossing midnight needs a fresh cookie before the next submission.
     const crossedDay = responseQuota?.resetAt !== resetAt;
     quota = crossedDay && !responseQuota?.budgetResetAt ? null : responseQuota;
-    // A clear discards even in-flight feedback, including after new text is typed.
-    if (version < draft.lastClear) return;
+    if (pending.discarded || !state.essays.includes(doc)) return;
     if (!ok || data?.code) {
       const code = responseQuota?.budgetResetAt ? 'budget_limit' : data?.code;
-      draft.note = Object.hasOwn(errors, code) ? errors[code] : errors.unavailable;
-    } else if (!responseQuota || !validIssues(text, data.issues)) {
-      draft.note = errors.invalid_result;
-    } else if (version !== draft.version) {
-      draft.previousIssues = data.issues;
-    } else {
-      draft.previousIssues = null;
-      draft.issues = data.issues;
+      doc.note = ['budget_limit', 'site_limit', 'browser_limit', 'paused'].includes(code)
+        ? '上次提交时额度不足或批改已暂停，请查看当前额度。'
+        : Object.hasOwn(errors, code) ? errors[code] : errors.unavailable;
+    } else if (!responseQuota || !receiveReview(doc, text, version, data.issues)) {
+      doc.note = errors.invalid_result;
     }
   } catch {
     quota = null;
-    if (version === draft.version) draft.note = '未收到完整的批改结果，请检查网络并刷新额度。';
+    if (!pending.discarded && state.essays.includes(doc)) doc.note = '未收到完整的批改结果，请检查网络并刷新额度。';
   } finally {
-    pending = false;
+    const keep = !pending.discarded && state.essays.includes(doc);
+    pending = null;
     renderQuota();
-    if (current === draft) {
+    if (keep) library.save();
+    if ($('#library').open) renderLibrary();
+    if (current === doc) {
       renderMirror();
       renderReview();
-      if (version === draft.version && document.activeElement !== editor) $('#reviewTitle').focus();
+      if (keep && version === doc.version && !document.querySelector('dialog[open]')
+        && [document.body, $('#reviewDraft')].includes(document.activeElement)) goToReview();
     }
   }
 }
@@ -592,9 +700,8 @@ async function reviewDraft(event) {
 $('#refreshStatus').addEventListener('click', refreshStatus);
 $('#reviewDraft').addEventListener('click', reviewDraft);
 $('#wordLimit').textContent = MAX_WORDS;
-$('#counter').title = `每篇最多 ${MAX_WORDS} 个英文单词，且不超过 ${MAX_BYTES} 字节。`;
-$('#previewIssue').append(issueElement(example.issues[0], true));
-restoreDraft();
-showDocument(draft);
+$('#counter').title = '每篇最多 ' + MAX_WORDS + ' 个英文单词，且不超过 ' + MAX_BYTES + ' 字节。';
+$('#previewIssue').append(issueElement(example.review.issues[0], true));
+showDocument(new URL(location.href).searchParams.get('example') === '1' ? example : activeEssay());
 editor.disabled = false;
 refreshStatus();

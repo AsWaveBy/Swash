@@ -276,8 +276,14 @@ button:disabled {
   color: var(--muted);
 }
 
-#exampleButton {
+#learning, #learning[hidden] + #exampleButton {
   margin-left: auto;
+}
+
+#learning, .issue-heading, #reviewTools, footer, .essay-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 #themeButton {
@@ -296,7 +302,7 @@ main {
   grid-template-columns: minmax(0, 1fr) clamp(344px, 32vw, 460px);
   max-width: 1920px;
   margin: auto;
-  min-height: calc(100vh - 69px);
+  min-height: calc(100vh - 129px);
 }
 
 .workspace, .coach-panel {
@@ -316,11 +322,13 @@ main {
 }
 
 h1 {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 1.75rem;
   font-weight: 600;
   line-height: 1.3;
   letter-spacing: -.015em;
-  text-wrap: balance;
 }
 
 #saveStatus {
@@ -480,7 +488,7 @@ kbd + kbd {
   white-space: nowrap;
 }
 
-#refreshStatus, #copyReview, #copyPrevious, .issue-apply {
+#refreshStatus, #copyReview, #undo, .issue-apply, .bookmark {
   color: var(--link);
 }
 
@@ -517,8 +525,25 @@ h2 {
   margin-bottom: 24px;
 }
 
-#previousReview .heading {
-  flex-wrap: wrap;
+#reviewTools:not(:has(button:not([hidden]))) {
+  display: none;
+}
+
+#reviewTools {
+  margin: -8px 0 16px;
+}
+
+.issue-heading {
+  justify-content: space-between;
+}
+
+.bookmark {
+  margin: -8px 0;
+}
+
+button[aria-pressed="true"]:not(#themeButton), button[aria-current="true"] {
+  color: var(--link);
+  background: var(--subtle);
 }
 
 #inputError, #saveError, #reviewStatus.error, #counter.error, #counter.error strong {
@@ -579,7 +604,7 @@ h3 {
   border-top: 0;
 }
 
-#preview .review-issue h3 {
+#preview .issue-heading {
   display: none;
 }
 
@@ -591,6 +616,123 @@ summary {
   cursor: pointer;
   padding-block: 12px;
   color: var(--link);
+}
+
+footer {
+  padding: 8px 16px;
+  min-height: 60px;
+  justify-content: center;
+  flex-wrap: wrap;
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+}
+
+footer a {
+  color: var(--muted);
+  text-underline-offset: 4px;
+  padding: 12px 8px;
+}
+
+footer a:hover {
+  color: var(--link);
+}
+
+dialog {
+  color: inherit;
+  background: var(--card);
+  width: min(620px, 100% - 32px);
+  max-width: none;
+  max-height: 86svh;
+  border: none;
+  border-radius: var(--radius-block);
+  padding: 24px;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+
+dialog::backdrop {
+  background: rgba(3, 13, 42, .54);
+}
+
+body:has(dialog[open]) {
+  overflow: hidden;
+}
+
+dialog .heading {
+  position: sticky;
+  top: -24px;
+  padding-block: 8px;
+  margin-top: -8px;
+  background: var(--card);
+}
+
+dialog p, .essay-row span {
+  color: var(--muted);
+}
+
+#essays, #cards {
+  margin-block: 16px;
+}
+
+.essay-row {
+  border-bottom: 1px solid var(--line);
+  padding-block: 8px;
+}
+
+.essay-row button:first-child {
+  display: block;
+  flex: 1;
+  text-align: left;
+  padding-block: 12px;
+  min-width: 0;
+  font-size: 1rem;
+}
+
+.essay-row span {
+  display: block;
+  font-weight: 400;
+  font-size: .8125rem;
+  margin-top: 6px;
+}
+
+.danger, .danger:enabled:hover {
+  color: var(--error);
+}
+
+.danger:enabled:hover {
+  background: var(--error-bg);
+}
+
+#erase {
+  margin: 8px 0 0 -8px;
+}
+
+#comparison {
+  width: min(1080px, 100% - 32px);
+}
+
+.versions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+  margin-top: 24px;
+}
+
+.versions p {
+  margin-top: 12px;
+  color: var(--ink);
+  font-size: 1.0625rem;
+  white-space: pre-wrap;
+}
+
+.versions ins {
+  color: var(--success);
+  background: var(--success-bg);
+}
+
+.versions del {
+  color: var(--error);
+  background: var(--error-bg);
 }
 
 #toast {
@@ -640,6 +782,35 @@ summary {
   #jumpToReview {
     display: inline-flex;
   }
+
+  .versions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 700px) {
+  .topbar-inner {
+    flex-wrap: wrap;
+    padding: 8px 16px;
+  }
+
+  #exampleButton {
+    margin-left: auto;
+  }
+
+  #learning {
+    order: 1;
+    width: 100%;
+    border-top: 1px solid var(--line);
+  }
+
+  #learning button {
+    flex: 1;
+  }
+
+  #documentType[lang="en"] {
+    white-space: normal;
+  }
 }
 
 @media (max-width: 560px) {
@@ -652,6 +823,23 @@ summary {
     min-height: 56px;
     padding: 6px 8px 6px 16px;
     gap: 4px;
+  }
+
+  dialog {
+    padding: 16px;
+  }
+
+  dialog .heading {
+    top: -16px;
+  }
+
+  footer, .essay-row {
+    gap: 0;
+  }
+
+  footer {
+    padding-inline: 4px;
+    font-size: .8125rem;
   }
 
   .brand {

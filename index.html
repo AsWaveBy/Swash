@@ -136,9 +136,9 @@ Life here has been busy, but in a good way. Last weekend, I</textarea>
           <div class="score-block"><div class="score-label"><span>Writing flow</span><strong id="flowLabel">Not reviewed yet</strong></div><div class="score-bar"><span id="flowBar"></span></div><p id="flowNote">Pause for a moment, or press Review to check this version.</p></div>
           <div class="insights">
             <div class="review-heading"><p class="nav-label">Live review <span id="reviewCount"></span></p><button id="reviewDraft" type="button">Review</button></div>
-            <p class="review-status" id="reviewStatus">Pause after writing and the coach will review the draft.</p>
+            <p class="review-status" id="reviewStatus" role="status">This version has not been reviewed yet.</p>
             <p class="intent-note hidden" id="intentNote"></p>
-            <div id="issueList"><div class="insight"><span class="insight-mark green"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg></span><span><strong>No issues yet</strong><small>Keep writing and the coach will review your draft.</small></span></div></div>
+            <div id="issueList"></div>
           </div>
           <div class="phrase-bank">
             <div class="section-title"><span>Useful phrases</span><button id="refreshPhrases" type="button" aria-label="Refresh phrases" title="Refresh phrases"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8" /><path d="M21 3v5h-5" /></svg></button></div>
@@ -194,19 +194,20 @@ Life here has been busy, but in a good way. Last weekend, I</textarea>
           <input id="modelBaseUrl" type="url" required autocomplete="url" value="https://api.openai.com" />
           <label for="modelApiKey">API key</label>
           <div class="secret-field">
-            <input id="modelApiKey" type="password" autocomplete="off" placeholder="Enter your API key" />
+            <input id="modelApiKey" type="password" autocomplete="off" aria-describedby="apiKeyHelp" placeholder="Enter your API key" />
             <button id="toggleApiKey" type="button" aria-label="Show API key" title="Show API key">Show</button>
           </div>
-          <small id="apiKeyHelp">The key is encrypted for your Windows account and stays on this computer.</small>
+          <small id="apiKeyHelp">Windows encrypts saved keys for your account. Enter a new key when changing the provider URL.</small>
           <div class="settings-grid">
-            <div><label for="modelName">Review and chat model</label><input id="modelName" required value="gpt-4.1-mini" /></div>
-            <div><label for="autocompleteModel">Autocomplete model</label><input id="autocompleteModel" required value="gpt-4.1-mini" /></div>
+            <div><label for="modelName">Review and chat model</label><input id="modelName" required value="gpt-6-luna" /></div>
+            <div><label for="autocompleteModel">Autocomplete model</label><input id="autocompleteModel" required value="gpt-6-luna" /></div>
           </div>
           <label for="modelApiStyle">API type</label>
-          <select id="modelApiStyle">
+          <select id="modelApiStyle" aria-describedby="apiStyleHelp" required>
             <option value="chat">Chat Completions</option>
             <option value="responses">Responses</option>
           </select>
+          <small id="apiStyleHelp">Both APIs cover review, chat, writing tools and autocomplete. Chat streams phrases and sentences. Responses returns them in full. Testing sends a short prompt to the review model only.</small>
           <p class="settings-status" id="settingsStatus" aria-live="polite"></p>
           <div class="settings-actions">
             <button class="secondary" id="testModelConnection" type="button">Test connection</button>

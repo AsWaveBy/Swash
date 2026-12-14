@@ -1,5 +1,6 @@
 import { DAILY_CALLS, MAX_BYTES, inputError } from './public/limits.js';
-import { review, reviewEnabled } from './review.js';
+import { workersAI } from './providers.js';
+import { review } from './review.js';
 
 const DAY = 86400000;
 const COOKIE = '__Host-swash';
@@ -133,7 +134,7 @@ export class ReviewQuota {
     await this.storage.setAlarm(ticket.reset);
     await this.storage.sync();
     if (Date.now() >= ticket.reset) return json({ code: 'unavailable' }, 503);
-    const result = await review(text, this.env);
+    const result = await review(text, workersAI(this.env));
     return this.finish(id, ticket, result);
   }
 }
@@ -146,7 +147,7 @@ async function api(request, env, url) {
 
   const cookie = request.headers.get('cookie')?.match(/(?:^|;\s*)__Host-swash=([a-f0-9-]{36})(?:;|$)/)?.[1];
   if (!status && !cookie) return json({ code: 'invalid' }, 400);
-  if (!env.QUOTA || !reviewEnabled(env)) {
+  if (!env.QUOTA || !workersAI(env)) {
     return json({ enabled: false, code: 'paused', remaining: 0, siteRemaining: 0,
       resetAt: new Date(nextDay(Date.now())).toISOString() }, status ? 200 : 503);
   }

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="用 Swash 练习英语写作。粘贴英文短文，阅读中文讲解，逐条决定怎么改。免费公测，无需注册。" />
     <meta name="theme-color" content="#0067CE" />
-    <title>Swash · 英语作文批改</title>
+    <title>Swash · 英语写作教练</title>
     <link rel="icon" href="logo.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="styles.css" />
     <script type="module" src="app.js"></script>
@@ -15,6 +15,16 @@
       <div class="topbar-inner">
         <span class="brand"><img src="logo.svg" alt="" width="32" height="32" />Swash</span>
         <span class="beta">免费公测</span>
+        <nav id="learning" aria-label="本机学习">
+          <button id="openLibrary" type="button" aria-haspopup="dialog">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 10h18"/></svg>
+            我的作文
+          </button>
+          <button id="openCards" type="button" aria-haspopup="dialog">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z"/></svg>
+            错题本
+          </button>
+        </nav>
         <button id="exampleButton" type="button" class="secondary">试试示例</button>
         <button id="themeButton" type="button" aria-label="深色模式" aria-pressed="false" title="切换明暗模式">
           <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" /></svg>
@@ -62,7 +72,7 @@
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
             </button>
           </div>
-          <p id="privacy">点击批改才会把全文发给 Cloudflare Workers AI。请勿提交敏感信息。草稿只存在此浏览器，点「清空草稿」可删除。</p>
+          <p id="privacy">点击批改才会把这篇全文发给 Cloudflare Workers AI。请勿提交敏感信息。<br />作文、反馈和错题只保存在此浏览器，共用设备的人也可能看到。可在「我的作文」中清除。</p>
         </div>
         <div id="exampleFooter" hidden>
           <p>这是本地示例，不发送正文，不占用额度。改动不会写入你的草稿。</p>
@@ -77,18 +87,15 @@
           <button id="copyReview" type="button" hidden>复制建议</button>
         </div>
         <p id="reviewStatus" role="status"></p>
+        <div id="reviewTools">
+          <button id="compare" type="button" class="secondary" aria-haspopup="dialog" hidden>对照原稿</button>
+          <button id="undo" type="button" hidden>撤销上一步</button>
+        </div>
         <div id="issueList"></div>
         <details id="processed" hidden>
           <summary id="processedLabel"></summary>
           <div id="processedList"></div>
         </details>
-        <section id="previousReview" aria-labelledby="previousTitle" hidden>
-          <div class="heading">
-            <h3 id="previousTitle">上一版反馈（只读）</h3>
-            <button id="copyPrevious" type="button">复制上一版反馈</button>
-          </div>
-          <div id="previousList"></div>
-        </section>
         <div id="preview">
           <h3>示例中的一处修改</h3>
           <div id="previewIssue"></div>
@@ -97,10 +104,46 @@
         </div>
       </aside>
     </main>
+    <footer>
+      <a href="https://aswaveby.com/zh/">Aswaveby 官网</a>
+      <a href="https://aswaveby.com/zh/privacy/">隐私说明</a>
+      <a href="https://aswaveby.com/zh/terms/">使用条款</a>
+      <a href="https://aswaveby.com/zh/contact/">联系</a>
+    </footer>
+
+    <dialog id="library" aria-labelledby="libraryTitle">
+      <div class="heading">
+        <h2 id="libraryTitle">我的作文</h2>
+        <button type="button" data-close>关闭</button>
+      </div>
+      <button type="button" class="primary" id="newEssay">新建作文</button>
+      <div id="essays"></div>
+      <p>仅保存在此浏览器。清除前，请先复制希望保留的内容。</p>
+      <button type="button" id="erase" class="danger">清除全部学习数据</button>
+    </dialog>
+    <dialog id="notebook" aria-labelledby="cardsTitle">
+      <div class="heading">
+        <h2 id="cardsTitle" tabindex="-1">错题本</h2>
+        <button type="button" data-close>关闭</button>
+      </div>
+      <p id="cardSummary" role="status"></p>
+      <div id="cards"></div>
+    </dialog>
+    <dialog id="comparison" aria-labelledby="compareTitle">
+      <div class="heading">
+        <h2 id="compareTitle">对照原稿</h2>
+        <button type="button" data-close>关闭</button>
+      </div>
+      <p id="compareSummary"></p>
+      <div class="versions">
+        <section><h3>批改时的原稿</h3><p id="original" lang="en"></p></section>
+        <section><h3>当前稿</h3><p id="revised" lang="en"></p></section>
+      </div>
+    </dialog>
 
     <template id="issueTemplate">
       <article class="review-issue">
-        <h3></h3>
+        <div class="issue-heading"><h3></h3><button type="button" class="bookmark">收藏</button></div>
         <del lang="en"></del>
         <ins lang="en"></ins>
         <p></p>

@@ -40,6 +40,9 @@ let completionTimer;
 let completionRequest;
 let phraseOffset = 0;
 let modelConfigured = false;
+let modelApiStyle = 'chat';
+let modelRevision = '';
+let savedKeyProvider = '';
 let assistRange = null;
 const chatHistory = [];
 const completionCache = new Map();
@@ -108,14 +111,15 @@ function scheduleCompletion() {
 async function requestCompletion(value, mode) {
   const cacheKey = JSON.stringify([value.slice(-1200), mode, currentLevel, $('#format').value, $('#relationship').value, $('#tone').value]);
   if (completionCache.has(cacheKey)) return showSuggestion(completionCache.get(cacheKey), mode);
-  completionRequest = new AbortController();
+  const request = new AbortController();
+  completionRequest = request;
   modelThinking.classList.remove('hidden');
   try {
-    const streaming = mode !== 'word';
+    const streaming = mode !== 'word' && modelApiStyle === 'chat';
     const response = await fetch(streaming ? '/api/complete-stream' : '/api/complete', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      signal: completionRequest.signal,
+      signal: request.signal,
       body: JSON.stringify({
         text: value,
         mode,
@@ -130,52 +134,51 @@ async function requestCompletion(value, mode) {
       const data = await response.json();
       throw new Error(data.error || 'Completion request failed');
     }
+    let suggestion = '';
     if (streaming) {
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
-      let suggestion = '';
       while (true) {
         const { value: chunk, done } = await reader.read();
+        if (request.signal.aborted) return;
         if (done) break;
         suggestion += decoder.decode(chunk, { stream: true });
         const unchanged = editor.value === value && editor.selectionStart === value.length;
         if (unchanged && suggestion) showSuggestion(suggestion, mode);
       }
-      if (suggestion) {
-        completionCache.set(cacheKey, suggestion);
-        if (completionCache.size > 80) completionCache.delete(completionCache.keys().next().value);
-      }
-      return;
+    } else {
+      suggestion = (await response.json()).suggestion;
     }
-    const data = await response.json();
+    if (request.signal.aborted) return;
+    if (!suggestion) throw new Error('Empty completion');
     $('#connectionState').className = 'connection-state online';
-    $('#connectionState').innerHTML = '<i></i> Model connected';
+    $('#connectionState').innerHTML = '<i></i> Autocomplete ready';
+    completionCache.set(cacheKey, suggestion);
+    if (completionCache.size > 80) completionCache.delete(completionCache.keys().next().value);
     const unchanged = editor.value === value && editor.selectionStart === value.length;
-    if (data.suggestion) {
-      completionCache.set(cacheKey, data.suggestion);
-      if (completionCache.size > 80) completionCache.delete(completionCache.keys().next().value);
-    }
-    if (unchanged && data.suggestion) showSuggestion(data.suggestion, data.kind || mode);
+    if (unchanged && !streaming) showSuggestion(suggestion, mode);
   } catch (error) {
-    if (error.name !== 'AbortError') {
+    if (!request.signal.aborted && error.name !== 'AbortError') {
       modelThinking.classList.add('hidden');
       $('#connectionState').className = 'connection-state offline';
-      $('#connectionState').innerHTML = '<i></i> Model unavailable';
+      $('#connectionState').innerHTML = '<i></i> Autocomplete failed';
     }
   }
 }
 
-async function checkModel() {
+async function checkModel(startReview = true) {
   try {
     const response = await fetch('/api/status', { cache: 'no-store' });
     const data = await response.json();
     desktopApp = Boolean(data.desktop);
     $('#settingsButton').classList.toggle('hidden', !desktopApp);
     modelConfigured = Boolean(data.configured);
-    $('#connectionState').className = `connection-state ${modelConfigured ? 'online' : 'offline'}`;
-    $('#connectionState').innerHTML = `<i></i> ${modelConfigured ? `${data.autocomplete_model || data.model} autocomplete` : 'Add API key for AI'}`;
-    if (modelConfigured) { scheduleCompletion(); scheduleReview(); }
-    else if (desktopApp && !sessionStorage.getItem('swash-settings-dismissed')) openModelSettings();
+    modelApiStyle = data.api_style;
+    modelRevision = data.revision;
+    $('#connectionState').className = 'connection-state';
+    $('#connectionState').innerHTML = modelConfigured ? '<i></i> AI configured' : '<i></i> Add API key for AI';
+    if (modelConfigured && startReview) { scheduleCompletion(); scheduleReview(); }
+    if (!modelConfigured && desktopApp && startReview && !sessionStorage.getItem('swash-settings-dismissed')) openModelSettings();
   } catch {
     modelConfigured = false;
     $('#connectionState').className = 'connection-state offline';
@@ -199,18 +202,31 @@ function setSettingsStatus(message, kind = '') {
   status.className = `settings-status ${kind}`;
 }
 
+function resetProviderKey() {
+  const url = $('#modelBaseUrl').value.trim().replace(/\/+$/, '');
+  const keep = savedKeyProvider && url === savedKeyProvider;
+  const input = $('#modelApiKey');
+  input.value = '';
+  input.type = 'password';
+  input.required = Boolean(savedKeyProvider && !keep);
+  input.placeholder = keep ? 'Leave blank to keep the current key' : 'Enter a key for this provider';
+  $('#toggleApiKey').textContent = 'Show';
+  $('#toggleApiKey').setAttribute('aria-label', 'Show API key');
+  $('#toggleApiKey').title = 'Show API key';
+  $('#providerPreset').value = url === $('#modelBaseUrl').defaultValue ? 'openai' : 'custom';
+  setSettingsStatus('');
+}
+
 async function loadModelSettings() {
   const response = await fetch('/api/config', { cache: 'no-store' });
   if (!response.ok) throw new Error('Could not load model settings');
   const data = await response.json();
-  $('#modelBaseUrl').value = data.base_url || 'https://api.openai.com';
-  $('#modelName').value = data.model || 'gpt-4.1-mini';
-  $('#autocompleteModel').value = data.autocomplete_model || data.model || 'gpt-4.1-mini';
+  $('#modelBaseUrl').value = data.base_url || $('#modelBaseUrl').defaultValue;
+  $('#modelName').value = data.model || $('#modelName').defaultValue;
+  $('#autocompleteModel').value = data.autocomplete_model || $('#autocompleteModel').defaultValue;
   $('#modelApiStyle').value = data.api_style || 'chat';
-  $('#providerPreset').value = $('#modelBaseUrl').value === 'https://api.openai.com' ? 'openai' : 'custom';
-  $('#modelApiKey').value = '';
-  $('#modelApiKey').placeholder = data.api_key_set ? `Saved (${data.api_key_hint})` : 'Enter your API key';
-  setSettingsStatus('');
+  savedKeyProvider = data.api_key_set ? data.base_url : '';
+  resetProviderKey();
 }
 
 async function openModelSettings() {
@@ -222,6 +238,7 @@ async function openModelSettings() {
 }
 
 function closeModelSettings() {
+  $('#modelApiKey').value = '';
   $('#settingsModal').classList.add('hidden');
   sessionStorage.setItem('swash-settings-dismissed', '1');
   if ($('#emailModal').classList.contains('hidden')) document.body.classList.remove('modal-open');
@@ -229,8 +246,8 @@ function closeModelSettings() {
 
 async function submitModelConfig(path) {
   const isTest = path.endsWith('/test');
-  const button = isTest ? $('#testModelConnection') : $('#settingsForm button[type="submit"]');
-  button.disabled = true;
+  const controls = [...$('#settingsForm').elements];
+  controls.forEach(control => { control.disabled = true; });
   setSettingsStatus(isTest ? 'Testing connection...' : 'Saving settings...');
   try {
     const response = await fetch(path, {
@@ -243,14 +260,24 @@ async function submitModelConfig(path) {
     setSettingsStatus(isTest ? data.message : 'Settings saved.', 'success');
     if (!isTest) {
       modelConfigured = Boolean(data.configured);
+      modelRevision = data.revision;
+      chatHistory.length = 0;
+      if ($('#chatMessages').childElementCount > 1) {
+        addChatMessage('assistant', '模型设置已更新。之后提问时，不会把之前的对话发给模型。');
+      }
+      clearTimeout(completionTimer);
+      completionRequest?.abort();
+      clearSuggestion();
       completionCache.clear();
-      await checkModel();
+      currentIntent = '';
+      resetReview();
+      await checkModel(false);
       setTimeout(closeModelSettings, 500);
     }
   } catch (error) {
     setSettingsStatus(error.message, 'error');
   } finally {
-    button.disabled = false;
+    controls.forEach(control => { control.disabled = false; });
   }
 }
 
@@ -260,20 +287,20 @@ function updateStats() {
   let label = 'Not reviewed yet';
   let note = 'Pause for a moment, or press Review to check this version.';
   let fill = 0;
-  if (count < 8) {
-    label = 'Start writing';
-    note = 'A few more words will help the coach understand your direction.';
-  } else if (reviewPending) {
+  if (reviewPending) {
     label = 'Reviewing';
     note = 'The coach is reading the whole draft.';
+  } else if (reviewFailed) {
+    label = 'Review failed';
+    note = 'The review did not finish. Press Review to try again.';
   } else if (reviewedText === editor.value) {
     const remaining = reviewIssues.length;
     label = remaining ? `${remaining} to fix` : 'Clear';
     note = remaining ? 'Work through the marked issues. The coach checks again after each change.' : 'The latest review found no clear problems.';
     fill = remaining ? Math.max(12, 100 - remaining * 15) : 100;
-  } else if (reviewFailed) {
-    label = 'Not reviewed';
-    note = 'The review did not finish. Press Review to try again.';
+  } else if (count < 8) {
+    label = 'Start writing';
+    note = 'A few more words will help the coach understand your direction.';
   }
   $('#flowBar').style.width = `${fill}%`;
   $('#flowLabel').textContent = label;
@@ -299,6 +326,26 @@ function renderMirror() {
   mirrorText.appendChild(document.createTextNode(editor.value.slice(cursor)));
 }
 
+function resetReview() {
+  clearTimeout(reviewTimer);
+  reviewRequest?.abort();
+  reviewRequest = null;
+  reviewPending = reviewFailed = false;
+  reviewedText = null;
+  reviewIssues = [];
+  $('#reviewDraft').disabled = false;
+  $('#reviewStatus').textContent = 'This version has not been reviewed yet.';
+  renderMirror(); renderReview(); updateStats();
+}
+
+function draftChanged(autoReview = true) {
+  dismissedValue = '';
+  resetReview();
+  scheduleCompletion();
+  if (autoReview) scheduleReview();
+  saveDraft();
+}
+
 function scheduleReview() {
   clearTimeout(reviewTimer);
   if (!modelConfigured || words() < 4) return;
@@ -312,7 +359,7 @@ async function reviewDraft(manual = true) {
   const request = new AbortController();
   const reviewedSnapshot = editor.value;
   reviewRequest = request;
-  reviewPending = true; reviewFailed = false; updateStats();
+  reviewPending = true; reviewFailed = false; renderReview(); updateStats();
   $('#reviewDraft').disabled = true;
   $('#reviewStatus').textContent = 'Reviewing context and wording...';
   try {
@@ -321,18 +368,30 @@ async function reviewDraft(manual = true) {
       body: JSON.stringify({ text: editor.value, level: currentLevel, format: $('#format').value, audience: $('#relationship').value, tone: $('#tone').value })
     });
     const data = await response.json();
+    if (reviewRequest !== request || editor.value !== reviewedSnapshot) return;
     if (!response.ok) throw new Error(data.error || 'Review failed');
+    if (!Array.isArray(data.issues)) throw new Error('Invalid review result.');
+    const ranges = SwashCompletion.findIssueRanges(reviewedSnapshot, data.issues);
+    if (data.issues.length && !ranges.length) throw new Error('No suggestions matched the draft.');
     currentIntent = data.intent || '';
-    reviewIssues = SwashCompletion.findIssueRanges(editor.value, data.issues || []);
+    reviewIssues = ranges;
     reviewedText = reviewedSnapshot;
-    renderMirror(); renderReview();
+    renderMirror();
     $('#reviewStatus').textContent = reviewIssues.length ? `${reviewIssues.length} possible improvement${reviewIssues.length === 1 ? '' : 's'} found.` : 'No clear problems found.';
     if (manual && !reviewIssues.length) notify('No clear writing problems found');
   } catch (error) {
-    if (error.name !== 'AbortError') { $('#reviewStatus').textContent = friendlyModelError(error.message); reviewFailed = true; }
+    if (error.name !== 'AbortError' && reviewRequest === request && editor.value === reviewedSnapshot) {
+      reviewFailed = true;
+      const previous = reviewIssues.length ? ' Showing suggestions from the last review.' : '';
+      $('#reviewStatus').textContent = friendlyModelError(error.message) + previous;
+    }
   } finally {
-    $('#reviewDraft').disabled = false;
-    if (reviewRequest === request) { reviewPending = false; updateStats(); }
+    if (reviewRequest === request) {
+      reviewRequest = null;
+      reviewPending = false;
+      $('#reviewDraft').disabled = false;
+      renderReview(); updateStats();
+    }
   }
 }
 
@@ -343,6 +402,7 @@ function renderReview() {
   const list = $('#issueList');
   list.textContent = '';
   if (!reviewIssues.length) {
+    if (reviewPending || reviewFailed || reviewedText !== editor.value) return;
     list.innerHTML = '<div class="insight"><span class="insight-mark green">✓</span><span><strong>No clear issues</strong><small>The draft reads naturally for its current level.</small></span></div>';
     return;
   }
@@ -364,9 +424,9 @@ function renderReview() {
 
 function applyReviewIssue(index) {
   const issue = reviewIssues[index];
-  if (!issue) return;
+  if (!issue || reviewedText !== editor.value || editor.value.slice(issue.start, issue.end) !== issue.quote) return;
   editor.setRangeText(issue.replacement, issue.start, issue.end, 'end');
-  reviewIssues = []; renderMirror(); renderReview(); updateStats(); saveDraft(); scheduleCompletion(); scheduleReview();
+  draftChanged();
   editor.focus(); notify('Suggestion applied');
 }
 
@@ -478,7 +538,7 @@ function loadFinishedCopy(id) {
   $('#subject').value = documentRecord.subject || '';
   editor.value = documentRecord.text || '';
   editor.setSelectionRange(editor.value.length, editor.value.length);
-  renderMirror(); updateStats(); saveDraft(); showDocumentView('drafts'); editor.focus();
+  draftChanged(); showDocumentView('drafts'); editor.focus();
   notify('Finished document copied to drafts');
 }
 
@@ -599,13 +659,13 @@ async function runDocumentAction(action) {
   }
   if (action === 'clear' && window.confirm('Clear this draft? This cannot be undone.')) {
     editor.value = ''; $('#subject').value = ''; $('#recipient').value = ''; $('#title').value = 'Untitled letter';
-    reviewIssues = []; currentIntent = ''; renderMirror(); renderReview(); updateStats(); saveDraft(); editor.focus(); notify('Draft cleared');
+    currentIntent = ''; draftChanged(); editor.focus(); notify('Draft cleared');
   }
 }
 
 function friendlyModelError(message) {
   if (/connection|reach model|1005[34]|network|fetch/i.test(message || '')) {
-    return '模型服务连接暂时中断，系统已自动重试，请稍后再试。';
+    return '模型服务连接暂时中断，请稍后再试。';
   }
   return message || '模型服务暂时不可用，请稍后再试。';
 }
@@ -620,7 +680,7 @@ function renderPhrases() {
     const range = currentTextRange();
     const phrase = `${button.dataset.phrase.trim()} `;
     editor.setRangeText(phrase, range.start, range.end, 'end');
-    reviewIssues = []; renderMirror(); editor.focus(); updateStats(); scheduleCompletion(); scheduleReview(); saveDraft(); notify('Current sentence replaced');
+    draftChanged(); editor.focus(); notify('Current sentence replaced');
   }));
 }
 
@@ -688,7 +748,7 @@ function renderTextIdeas(suggestions) {
     button.addEventListener('click', () => {
       if (!assistRange) return;
       editor.setRangeText(suggestion.text, assistRange.start, assistRange.end, 'end');
-      editor.focus(); updateStats(); scheduleCompletion(); saveDraft(); notify('Text polished');
+      draftChanged(false); editor.focus(); notify('Text polished');
     });
     list.appendChild(button);
   });
@@ -710,7 +770,7 @@ function renderExplanation(data, emphasizeSimple) {
     button.textContent = emphasizeSimple ? 'Use this version 使用此表达' : 'Replace with simpler English';
     button.addEventListener('click', () => {
       editor.setRangeText(data.simpler, assistRange.start, assistRange.end, 'end');
-      editor.focus(); updateStats(); scheduleCompletion(); saveDraft(); notify('Text simplified');
+      draftChanged(false); editor.focus(); notify('Text simplified');
     });
     container.appendChild(button);
   }
@@ -728,6 +788,7 @@ function addChatMessage(role, content, extraClass = '') {
 async function sendChat(message) {
   const text = message.trim();
   if (!text) return;
+  const revision = modelRevision;
   addChatMessage('user', text);
   $('#chatInput').value = '';
   const thinking = addChatMessage('assistant', '正在结合你的草稿思考...', 'thinking');
@@ -736,15 +797,17 @@ async function sendChat(message) {
   try {
     const response = await fetch('/api/chat', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message: text, context: `Subject: ${$('#subject').value}\n\n${editor.value}`, selection, history: chatHistory })
+      body: JSON.stringify({ message: text, context: `Subject: ${$('#subject').value}\n\n${editor.value}`, selection, history: chatHistory, revision })
     });
     const data = await response.json();
+    if (revision !== modelRevision) return thinking.remove();
     if (!response.ok) throw new Error(data.error || 'Chat failed');
     thinking.remove();
     addChatMessage('assistant', data.reply);
     chatHistory.push({ role: 'user', content: text }, { role: 'assistant', content: data.reply });
     if (chatHistory.length > 8) chatHistory.splice(0, chatHistory.length - 8);
   } catch (error) {
+    if (revision !== modelRevision) return thinking.remove();
     thinking.classList.remove('thinking');
     thinking.textContent = friendlyModelError(error.message);
   }
@@ -757,18 +820,17 @@ function setFormat(format, reset = true) {
   $('#addressFields').classList.toggle('hidden', format !== 'letter');
   $('#editorWrap').classList.toggle('standalone', format !== 'letter');
   if (reset) { $('#title').value = preset.title; editor.value = preset.text; }
-  reviewIssues = []; currentIntent = ''; renderMirror(); renderReview();
-  phraseOffset = 0; renderPhrases(); updateStats(); scheduleCompletion(); scheduleReview(); saveDraft();
+  currentIntent = '';
+  phraseOffset = 0; renderPhrases(); draftChanged();
 }
 
 function acceptSuggestion() {
   if (!activeSuggestion) return;
   editor.setRangeText(activeSuggestion, editor.selectionStart, editor.selectionEnd, 'end');
-  dismissedValue = ''; reviewIssues = []; renderMirror(); updateStats(); clearSuggestion(); saveDraft(); scheduleReview(); editor.focus();
-  setTimeout(scheduleCompletion, 50);
+  draftChanged(); editor.focus();
 }
 
-editor.addEventListener('input', () => { dismissedValue = ''; reviewIssues = []; renderMirror(); updateStats(); scheduleCompletion(); scheduleReview(); saveDraft(); });
+editor.addEventListener('input', () => draftChanged());
 editor.addEventListener('click', scheduleCompletion);
 editor.addEventListener('scroll', () => { mirror.scrollTop = editor.scrollTop; });
 editor.addEventListener('keydown', event => {
@@ -824,17 +886,19 @@ $('#settingsButton').addEventListener('click', openModelSettings);
 $('#closeSettings').addEventListener('click', closeModelSettings);
 $('#settingsBackdrop').addEventListener('click', closeModelSettings);
 $('#providerPreset').addEventListener('change', event => {
-  if (event.target.value === 'openai') $('#modelBaseUrl').value = 'https://api.openai.com';
+  $('#modelBaseUrl').value = event.target.value === 'openai' ? $('#modelBaseUrl').defaultValue : '';
+  resetProviderKey();
+  $('#modelBaseUrl').focus();
 });
-$('#modelBaseUrl').addEventListener('input', event => {
-  $('#providerPreset').value = event.target.value.trim().replace(/\/$/, '') === 'https://api.openai.com' ? 'openai' : 'custom';
-});
+$('#modelBaseUrl').addEventListener('input', resetProviderKey);
+$('#settingsForm').addEventListener('input', () => setSettingsStatus(''));
 $('#toggleApiKey').addEventListener('click', () => {
   const input = $('#modelApiKey');
   const visible = input.type === 'text';
   input.type = visible ? 'password' : 'text';
   $('#toggleApiKey').textContent = visible ? 'Show' : 'Hide';
   $('#toggleApiKey').setAttribute('aria-label', visible ? 'Show API key' : 'Hide API key');
+  $('#toggleApiKey').title = $('#toggleApiKey').getAttribute('aria-label');
 });
 $('#testModelConnection').addEventListener('click', () => {
   if ($('#settingsForm').reportValidity()) submitModelConfig('/api/config/test');

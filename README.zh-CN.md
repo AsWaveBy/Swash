@@ -27,7 +27,11 @@
 
 [打开 Swash](https://swash.aswaveby.com/)，无需注册、安装或填写 API Key。粘贴英语短文，点 **批改这篇**。Swash 最多标出 **5 处**原文，逐条用中文解释，区分明确错误和可选的表达建议。每一处都可以采纳、跳过或自己改，最后点 **复制全文**。
 
-点 **试试示例**，就能在化学实验范文里处理两条预设建议。点 **返回我的作文** 回到自己的草稿。示例只在浏览器里运行，不覆盖你的草稿，也不占用额度。
+[直接打开化学实验范文](https://swash.aswaveby.com/?example=1)，或点 **试试示例**，就能练习处理两条预设建议。可以重置范文，也可以点 **返回我的作文** 回到自己的草稿。范文不占额度，不进入作文列表和错题本。
+
+- 在 **我的作文** 里新建、改名、切换或删除作文。用同一浏览器用户重新打开时，可以接着写上次那一篇。每篇都保留当前稿、最近一次成功批改的原稿、反馈和处理进度。
+- 点 **对照原稿**，查看批改时的原文和当前稿有哪些不同。刚采纳或跳过一条建议后，只要没再改动正文，就可以撤销这一步。
+- 主动把想复习的建议收藏到 **错题本**，回看原句、改法、原因和来源作文。学会了可以标记为已掌握，也可以移除。
 
 ### 篇幅和使用额度
 
@@ -36,15 +40,15 @@
 - 全站每天最多调用模型 **50 次**，失败、重试和上线首日的实测调用都计入总量。个人和全站的每日额度都在北京时间 08:00（UTC 00:00）重置。编辑区会显示当天剩余额度。
 - 全站另有月度额度。如果月度额度先用完，即使当天还有次数，也会暂停批改，等下个月重置后再恢复。月度额度在每月 1 日北京时间 08:00（UTC 00:00）重置。
 
-在线公测对访客免费。暂停批改期间，仍可编辑、复制和使用示例。
+在线公测对访客免费。暂停批改期间，仍可编辑、复制、使用范文、对照原稿和复习已保存的反馈与错题。
 
 ### 正文发给谁，草稿存在哪里
 
-在线版的 AI 功能仅限手动批改。只有点 **批改这篇**，Swash 才会把全文通过 Cloudflare AI Gateway 交给 [Cloudflare Workers AI](https://developers.cloudflare.com/workers-ai/platform/data-usage/) 处理。每次提交只发送一次，不会自动重试。输入、停笔、恢复草稿和采纳建议都不会外发正文，在线版的单词补全也在本机完成。
+在线版的 AI 功能仅限手动批改。只有点 **批改这篇**，Swash 才会把当前作文全文通过 Cloudflare AI Gateway 交给 [Cloudflare Workers AI](https://developers.cloudflare.com/workers-ai/platform/data-usage/) 处理。每次提交只发送一次，不会自动重试。输入、单词补全、切换或恢复作文、采纳建议和复习错题都在浏览器内完成。
 
 Swash 用本站设置的短期 Cookie 和每日匿名计数来限制用量，不采集设备指纹，不把正文或批改结果存进服务端数据库。Swash 和网关都不会缓存正文或批改结果，也不会将它们写入日志。请避免提交敏感内容。
 
-草稿留在当前浏览器的用户配置中，共用同一配置的人也能看到。要删除草稿，点 **清空草稿**。要移除本机保存的全部站点数据，请先复制想保留的内容，关闭页面，再到浏览器设置里清除 `swash.aswaveby.com` 的网站数据。
+共用同一浏览器用户的人也能看到作文、反馈和错题。离开共享设备前，或看到无法保存的提示时，请先复制要保留的内容。**清空草稿** 或删除作文时，会同时移除该篇的反馈和收藏。点 **清除全部学习数据** 会移除本浏览器里的全部作文、反馈和错题。清除学习数据不会重置额度。
 
 <a id="run"></a>
 
@@ -54,7 +58,7 @@ Swash 用本站设置的短期 Cookie 和每日匿名计数来限制用量，不
 
 没有 API Key 也能用单词补全、草稿、Finished 归档和邮箱跳转。AI 功能需要自备兼容 OpenAI 接口的模型服务。公测额度不适用于本地版，服务商可能按用量收费，限速和数据保留规则也由服务商决定。
 
-**配置模型后，输入和停笔时，补全和自动审阅可能将你的文字发给所选服务商。** `.env` 是明文文件，请妥善保管，不要提交到 Git 或贴到 Issue 里。
+**配置模型后，输入和停笔时，补全和自动审阅可能将你的文字发给所选服务商。** 聊天时会带上当前草稿、选中文字和最近的对话。保存模型设置后，草稿会保留，之后的提问不会附上之前的对话。`.env` 是明文文件，请妥善保管，不要提交到 Git 或贴到 Issue 里。
 
 ### Python
 
@@ -63,12 +67,21 @@ Swash 用本站设置的短期 Cookie 和每日匿名计数来限制用量，不
 ```dotenv
 OPENAI_API_KEY=your_own_api_key
 OPENAI_BASE_URL=https://api.openai.com
-OPENAI_MODEL=gpt-4.1-mini
-OPENAI_AUTOCOMPLETE_MODEL=gpt-4.1-mini
+OPENAI_MODEL=gpt-6-luna
+OPENAI_AUTOCOMPLETE_MODEL=gpt-6-luna
 OPENAI_API_STYLE=chat
 ```
 
-`OPENAI_MODEL` 负责讲解和审阅，`OPENAI_AUTOCOMPLETE_MODEL` 可以换成更快的模型来做补全。模型名要填服务商实际支持的。如果在 Windows 桌面版保存过模型设置，程序会优先使用这些设置。
+`OPENAI_MODEL` 负责审阅、聊天和写作辅助，`OPENAI_AUTOCOMPLETE_MODEL` 负责模型补全。两者默认使用 [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna)。已填写的模型名会保留，Windows 桌面版保存的设置优先于 `.env`。如果你在 OpenAI 上指定了 `gpt-4.1-mini`，请在它于 [2027 年 1 月 14 日停用](https://developers.openai.com/api/docs/deprecations/) 前改用账户可用的模型。
+
+服务地址末尾可以带 `/v1`，也可以省略。请把地址和对应的密钥一起写在 `.env` 里，或一起设为系统环境变量。填写账户可用的模型名。两个模型都需要支持所选接口，所有模型功能都使用这个接口，失败时不会自动切换。
+
+| `OPENAI_API_STYLE` | 审阅、聊天和写作辅助 | 模型补全 |
+| --- | --- | --- |
+| `chat`（默认） | Chat Completions | 短语和整句逐段返回，单词一次返回 |
+| `responses` | Responses | 各类补全都一次返回 |
+
+审阅需要模型返回完整的 JSON，且能在原稿中找到引用的文字。回复被截断、格式无效，或所有建议都无法定位时，会提示审阅失败。
 
 ```powershell
 python -m pip install -r requirements.txt
@@ -114,7 +127,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\build_windows.ps1
 
 产物是 `dist/Swash-Setup.exe` 和 `dist/Swash-Portable.zip`。本机没装 Inno Setup 6 时只生成便携版。桌面版把本地 Python 服务和界面打包在一起，启动时自动找一个空闲端口，在 WebView2 窗口里打开。目标电脑不用装 Python，只需要 Microsoft Edge WebView2 Runtime，Windows 10/11 一般已经自带。
 
-API Key 不会打包进程序。还没配置模型时，启动会打开 **Model settings**，填服务地址、API Key、模型名和接口类型，保存前可以先测试连接。API Key 用 Windows DPAPI 按当前账户加密，保存在 `%APPDATA%\Swash\config.json`。
+API Key 不会打包进程序。在 **Model settings** 填写服务地址、API Key、模型名和接口类型。更换服务地址时，请重新填写对应的密钥。**Test connection** 只向审阅模型发送一条简短的测试消息，可能产生费用。收到回复只说明连接成功，审阅、聊天、写作辅助和补全仍需分别验证。保存的密钥用 Windows DPAPI 按当前账户加密，保存在 `%APPDATA%\Swash\config.json`。
 
 未配置代码签名时，Windows 可能提示“未知发布者”。
 

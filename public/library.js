@@ -1,0 +1,160 @@
+import { newEssay, newLibrary, validLibrary } from './essay.js';
+
+const key = 'swash-library';
+const draftKey = 'swash-draft';
+const conflict = '其他页面已更改本机作文。本页不会覆盖它，请先复制需要的内容，再刷新页面。';
+const unreadable = '无法读取本机学习数据。为保护原稿，本页不会保存，请先复制需要的内容。如需清除，请在浏览器设置中清除此网站的数据。';
+const unavailable = '浏览器无法保存这次更改。请在离开前复制需要的内容。';
+
+function readDraft(raw) {
+  const draft = JSON.parse(raw);
+  if (typeof draft?.text !== 'string') throw new Error();
+  return {
+    text: draft.text.replace(/\r\n?/g, '\n'),
+    title: typeof draft.title === 'string' ? draft.title : ''
+  };
+}
+
+// A deletion can be interrupted between writes to the two keys. Identify
+// only that old copy on restart, without keeping the deleted text in the library.
+async function fingerprint(raw) {
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(raw));
+  return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+export async function openLibrary(onStatus) {
+  let state = newLibrary();
+  let stored, draft, digest;
+  let legacy = null;
+  let blocked = '';
+  let dirty = false;
+
+  function warn(event) {
+    event.preventDefault();
+    event.returnValue = true;
+  }
+
+  function current() {
+    if (!blocked && (localStorage.getItem(key) !== stored || localStorage.getItem(draftKey) !== draft)) {
+      blocked = conflict;
+      onStatus(blocked);
+    }
+    return !blocked;
+  }
+
+  function write(value) {
+    const raw = JSON.stringify(value);
+    if (!validLibrary(JSON.parse(raw))) throw new Error();
+    localStorage.setItem(key, raw);
+    if (localStorage.getItem(key) !== raw) throw new Error();
+    stored = raw;
+  }
+
+  function commit(next = state) {
+    if (!current()) return false;
+    const keep = legacy && next.essays.some(doc => doc.id === legacy.id);
+    if (draft !== null && !keep) {
+      write({ ...next, legacy: null, retiring: digest });
+      if (!current()) return false;
+      localStorage.removeItem(draftKey);
+      if (localStorage.getItem(draftKey) !== null) throw new Error();
+      draft = legacy = null;
+    }
+    write({ ...next, legacy });
+    if (next !== state) Object.assign(state, next);
+    dirty = false;
+    window.removeEventListener('beforeunload', warn);
+    onStatus('');
+    return true;
+  }
+
+  async function save(next) {
+    dirty = true;
+    window.addEventListener('beforeunload', warn);
+    if (blocked) return false;
+    try {
+      // Compare and write under one origin-wide lock. A queued request can
+      // include newer keystrokes, so skip it if a previous one saved them all.
+      return await navigator.locks.request(key, async () => (!next && !dirty) || commit(next));
+    } catch {
+      // A destructive operation may have reached the first verified write.
+      // Never autosave the old in-memory copy over that recovery marker.
+      if (next) blocked = '未能确认删除结果。请先复制需要的内容，再刷新核对。';
+      onStatus(blocked || unavailable);
+      return false;
+    }
+  }
+
+  async function restore() {
+    stored = localStorage.getItem(key);
+    draft = localStorage.getItem(draftKey);
+    let retiring;
+    if (stored !== null) {
+      const saved = JSON.parse(stored);
+      if (!validLibrary(saved)) throw new Error();
+      const { schema, activeId, essays, cards } = saved;
+      state = { schema, activeId, essays, cards };
+      ({ legacy, retiring } = saved);
+      if (legacy !== null) {
+        if (typeof legacy?.raw !== 'string' || !state.essays.some(doc => doc.id === legacy.id)) throw new Error();
+        readDraft(legacy.raw);
+      }
+      if (retiring !== undefined
+          && (legacy || typeof retiring !== 'string' || !/^[0-9a-f]{64}$/.test(retiring))) throw new Error();
+    }
+
+    if (draft === null && !legacy && !retiring) return;
+    if (draft !== null) digest = await fingerprint(draft);
+    if (legacy && draft === legacy.raw) return;
+
+    // The previous release may have edited or cleared its copy during a
+    // rollback. Keep any independent edits and reviews in the upgraded app.
+    const incoming = draft !== null && digest !== retiring ? readDraft(draft) : null;
+    if (legacy) {
+      const old = readDraft(legacy.raw);
+      const doc = state.essays.find(item => item.id === legacy.id);
+      if (!doc.version && !doc.review && !doc.note && doc.text === old.text && doc.title === old.title
+          && !state.cards.some(card => card.essayId === doc.id)) {
+        state.essays = state.essays.filter(item => item !== doc);
+        if (!state.essays.length && !incoming) state = newLibrary();
+        else if (state.activeId === doc.id) state.activeId = state.essays[0]?.id;
+      }
+      legacy = null;
+    }
+    if (incoming) {
+      const doc = stored === null ? state.essays[0] : newEssay();
+      Object.assign(doc, incoming);
+      if (stored !== null) state.essays.push(doc);
+      state.activeId = doc.id;
+      // Preserve every unknown field and the original line endings verbatim.
+      legacy = { id: doc.id, raw: draft };
+    }
+    if (!blocked) {
+      try { commit(); } catch { onStatus(unavailable); }
+    }
+  }
+
+  try {
+    if (navigator.locks) await navigator.locks.request(key, restore);
+    else {
+      blocked = '浏览器无法安全保存本机作文。请在离开前复制需要的内容。';
+      await restore();
+    }
+  } catch (error) {
+    blocked = error?.name === 'SecurityError' ? unavailable : unreadable;
+  }
+  if (blocked) onStatus(blocked);
+
+  function check() {
+    try { current(); } catch { onStatus(unavailable); }
+  }
+  window.addEventListener('storage', event => {
+    if (event.key === key || event.key === draftKey || event.key === null) check();
+  });
+  window.addEventListener('pageshow', check);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) check();
+    else if (dirty && !blocked) save();
+  });
+  return { state, save };
+}

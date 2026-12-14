@@ -1,7 +1,6 @@
 import json
 import os
 import sys
-import time
 import ctypes
 from base64 import b64decode, b64encode
 from ctypes import POINTER, Structure, byref, c_char, c_void_p, cast, string_at
@@ -20,12 +19,8 @@ USER_CONFIG_ROOT = Path(os.getenv("APPDATA", CONFIG_ROOT)) / "Swash"
 USER_CONFIG_PATH = USER_CONFIG_ROOT / "config.json"
 HOST = os.getenv("SWASH_HOST", "127.0.0.1")
 PORT = int(os.getenv("SWASH_PORT", "8000"))
-MODEL_CONFIG_KEYS = {
-    "base_url": "OPENAI_BASE_URL",
-    "model": "OPENAI_MODEL",
-    "autocomplete_model": "OPENAI_AUTOCOMPLETE_MODEL",
-    "api_style": "OPENAI_API_STYLE",
-}
+OPENAI_URL = "https://api.openai.com"
+DEFAULT_MODEL = "gpt-6-luna"
 
 
 class DataBlob(Structure):
@@ -80,27 +75,35 @@ def read_user_config():
         return {}
 
 
-def apply_user_config():
-    data = read_user_config()
-    if data.get("api_key"):
-        os.environ["OPENAI_API_KEY"] = data["api_key"]
-    for field, key in MODEL_CONFIG_KEYS.items():
-        value = data.get(field)
-        if value:
-            os.environ[key] = str(value)
+def provider_url(settings):
+    return (settings.get("OPENAI_BASE_URL") or settings.get("OPENAI_API_BASE") or "").strip().rstrip("/")
+
+
+def load_model_config():
+    saved = read_user_config()
+    env_url = provider_url(os.environ)
+    file_url = provider_url(DOTENV)
+    provider = (saved.get("base_url") or env_url or file_url or OPENAI_URL).strip().rstrip("/")
+    # A higher-priority URL must never inherit a key meant for a different provider.
+    if "api_key_protected" in saved:
+        key = saved.get("api_key", "") if saved.get("base_url") else ""
+    elif os.getenv("OPENAI_API_KEY"):
+        key = os.getenv("OPENAI_API_KEY") if provider == (env_url or OPENAI_URL) else ""
+    else:
+        key = DOTENV.get("OPENAI_API_KEY", "") if provider == (file_url or OPENAI_URL) else ""
+    return {
+        "base_url": provider,
+        "api_key": key,
+        "model": saved.get("model") or os.getenv("OPENAI_MODEL") or DEFAULT_MODEL,
+        "autocomplete_model": saved.get("autocomplete_model") or os.getenv("OPENAI_AUTOCOMPLETE_MODEL") or DEFAULT_MODEL,
+        "api_style": (saved.get("api_style") or os.getenv("OPENAI_API_STYLE") or "chat").lower(),
+    }
 
 
 def public_config():
-    key = os.getenv("OPENAI_API_KEY", "")
-    return {
-        "configured": bool(key),
-        "api_key_set": bool(key),
-        "api_key_hint": f"{key[:3]}...{key[-4:]}" if len(key) >= 8 else ("Saved" if key else ""),
-        "base_url": os.getenv("OPENAI_BASE_URL") or os.getenv("OPENAI_API_BASE") or "https://api.openai.com",
-        "model": os.getenv("OPENAI_MODEL", "gpt-4.1-mini"),
-        "autocomplete_model": os.getenv("OPENAI_AUTOCOMPLETE_MODEL", "gpt-4.1-mini"),
-        "api_style": os.getenv("OPENAI_API_STYLE", "chat"),
-    }
+    config = MODEL_CONFIG.copy()
+    configured = bool(config.pop("api_key"))
+    return {**config, "configured": configured, "api_key_set": configured}
 
 
 def desktop_mode():
@@ -108,9 +111,12 @@ def desktop_mode():
 
 
 def validate_model_config(data):
+    if not isinstance(data, dict):
+        raise ValueError("Enter model settings")
     base_url = str(data.get("base_url", "")).strip().rstrip("/")
     parsed = urlparse(base_url)
-    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+    if (parsed.scheme not in {"http", "https"} or not parsed.hostname
+            or parsed.username is not None or parsed.query or parsed.fragment or parsed.params):
         raise ValueError("Enter a valid provider URL")
     if parsed.scheme != "https" and parsed.hostname not in {"localhost", "127.0.0.1", "::1"}:
         raise ValueError("The provider URL must use HTTPS")
@@ -121,9 +127,17 @@ def validate_model_config(data):
     api_style = str(data.get("api_style", "chat")).lower()
     if api_style not in {"chat", "responses"}:
         raise ValueError("API type must be chat or responses")
-    api_key = str(data.get("api_key", "")).strip()
-    if len(api_key) > 1000:
-        raise ValueError("API key is too long")
+    api_key = data.get("api_key", "")
+    if not isinstance(api_key, str) or len(api_key) > 1000:
+        raise ValueError("Enter a valid API key")
+    api_key = api_key.strip()
+    current = MODEL_CONFIG
+    if data.get("clear_api_key"):
+        api_key = ""
+    elif not api_key and base_url == current["base_url"]:
+        api_key = current["api_key"]
+    elif not api_key and current["api_key"]:
+        raise ValueError("Enter a new API key for this provider")
     return {
         "api_key": api_key,
         "base_url": base_url,
@@ -134,27 +148,16 @@ def validate_model_config(data):
 
 
 def save_user_config(data):
-    current = read_user_config()
+    global MODEL_CONFIG
     config = validate_model_config(data)
-    api_key = config.pop("api_key") or current.get("api_key", "")
-    if data.get("clear_api_key"):
-        api_key = ""
-    stored = {
-        **config,
-        "api_key_protected": protect_secret(api_key),
-    }
+    stored = config.copy()
+    stored["api_key_protected"] = protect_secret(stored.pop("api_key"))
     USER_CONFIG_ROOT.mkdir(parents=True, exist_ok=True)
     temporary = USER_CONFIG_PATH.with_suffix(".tmp")
     temporary.write_text(json.dumps(stored, indent=2), encoding="utf-8")
     temporary.replace(USER_CONFIG_PATH)
-    if api_key:
-        os.environ["OPENAI_API_KEY"] = api_key
-    else:
-        os.environ.pop("OPENAI_API_KEY", None)
-    os.environ["OPENAI_BASE_URL"] = config["base_url"]
-    os.environ["OPENAI_MODEL"] = config["model"]
-    os.environ["OPENAI_AUTOCOMPLETE_MODEL"] = config["autocomplete_model"]
-    os.environ["OPENAI_API_STYLE"] = config["api_style"]
+    # A request keeps its own snapshot, even if the provider changes while it runs.
+    MODEL_CONFIG = {**config, "revision": os.urandom(12).hex()}
     return public_config()
 
 
@@ -167,13 +170,20 @@ def load_dotenv():
     ])
     path = next((candidate for candidate in candidates if candidate.is_file()), None)
     if path is None:
-        return
+        return {}
+    provider_settings = {}
     for raw_line in path.read_text(encoding="utf-8").splitlines():
         line = raw_line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
         key, value = line.split("=", 1)
-        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+        key = key.strip()
+        value = value.strip().strip('"').strip("'")
+        if key.upper() in {"OPENAI_BASE_URL", "OPENAI_API_BASE", "OPENAI_API_KEY"}:
+            provider_settings.setdefault(key.upper(), value)
+        else:
+            os.environ.setdefault(key, value)
+    return provider_settings
 
 
 def responses_url(base_url):
@@ -189,8 +199,18 @@ def normalize_completion_text(text):
     return text.translate(str.maketrans({"’": "'", "‘": "'", "“": '"', "”": '"', "–": "-", "—": "-", "…": "..."}))
 
 
-load_dotenv()
-apply_user_config()
+def incomplete_output(data):
+    return (
+        data.get("error") is not None or data.get("incomplete_details") is not None
+        or data.get("truncated") or data.get("incomplete")
+        or data.get("complete", True) is not True or data.get("success", True) is not True
+        or data.get("status", "completed") not in ("completed", "success", "ok")
+        or data.get("finish_reason", "stop") != "stop"
+    )
+
+
+DOTENV = load_dotenv()
+MODEL_CONFIG = {**load_model_config(), "revision": os.urandom(12).hex()}
 
 
 class SwashHandler(SimpleHTTPRequestHandler):
@@ -216,10 +236,13 @@ class SwashHandler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/api/status":
+            config = MODEL_CONFIG
             self.send_json(200, {
-                "configured": bool(os.getenv("OPENAI_API_KEY")),
-                "model": os.getenv("OPENAI_MODEL", "gpt-4.1-mini"),
-                "autocomplete_model": os.getenv("OPENAI_AUTOCOMPLETE_MODEL", "gpt-5.4-mini"),
+                "configured": bool(config["api_key"]),
+                "model": config["model"],
+                "autocomplete_model": config["autocomplete_model"],
+                "api_style": config["api_style"],
+                "revision": config["revision"],
                 "desktop": desktop_mode(),
             })
             return
@@ -244,15 +267,17 @@ class SwashHandler(SimpleHTTPRequestHandler):
                     self.send_json(200, self.test_model_config(request_data))
             except ValueError as error:
                 self.send_json(400, {"error": str(error)})
-            except requests.RequestException as error:
-                self.send_json(502, {"error": f"Connection failed: {error}"})
+            except RuntimeError as error:
+                self.send_json(502, {"error": str(error)})
+            except requests.RequestException:
+                self.send_json(502, {"error": "Connection failed. Check the URL, key, model and API type."})
             return
         if self.path not in {"/api/complete", "/api/complete-stream", "/api/assist", "/api/chat", "/api/review"}:
             self.send_json(404, {"error": "Not found"})
             return
 
-        api_key = os.getenv("OPENAI_API_KEY")
-        if not api_key:
+        self.config = MODEL_CONFIG
+        if not self.config["api_key"]:
             self.send_json(503, {"error": "OPENAI_API_KEY is not configured"})
             return
 
@@ -263,6 +288,8 @@ class SwashHandler(SimpleHTTPRequestHandler):
                 self.send_json(200, result)
                 return
             if self.path == "/api/chat":
+                if request_data.get("history") and request_data.get("revision") != self.config["revision"]:
+                    raise ValueError("Model settings changed. Reopen the app before continuing this chat.")
                 reply = self.model_chat(request_data)
                 self.send_json(200, {"reply": reply})
                 return
@@ -275,21 +302,23 @@ class SwashHandler(SimpleHTTPRequestHandler):
             if mode not in {"word", "phrase", "sentence"} or not text.strip():
                 raise ValueError("Invalid completion request")
             if self.path == "/api/complete-stream":
+                if self.config["api_style"] != "chat":
+                    raise ValueError("Streaming requires Chat Completions. Use /api/complete for Responses.")
                 self.stream_completion(request_data, text, mode)
                 return
             suggestion = self.model_completion(request_data, text, mode)
             self.send_json(200, {"suggestion": suggestion, "kind": mode})
         except ValueError as error:
             self.send_json(400, {"error": str(error)})
+        except RuntimeError as error:
+            self.send_json(502, {"error": str(error)})
         except requests.HTTPError as error:
-            detail = error.response.text[:500] if error.response is not None else ""
             status = error.response.status_code if error.response is not None else "unknown"
-            self.send_json(502, {"error": f"Model API returned {status}", "detail": detail})
-        except requests.RequestException as error:
-            print(f"Model connection failed after retries: {error}")
-            self.send_json(502, {"error": "Model connection was interrupted after automatic retries. Please try again."})
-        except Exception as error:
-            self.send_json(500, {"error": f"Completion failed: {error}"})
+            self.send_json(502, {"error": f"Model API returned {status}"})
+        except requests.RequestException:
+            self.send_json(502, {"error": "Model connection was interrupted. Please try again."})
+        except Exception:
+            self.send_json(500, {"error": "Model request failed."})
 
     def read_json_body(self, maximum):
         length = int(self.headers.get("Content-Length", "0"))
@@ -298,34 +327,22 @@ class SwashHandler(SimpleHTTPRequestHandler):
         return json.loads(self.rfile.read(length))
 
     def test_model_config(self, request_data):
-        config = validate_model_config(request_data)
-        api_key = config["api_key"] or read_user_config().get("api_key") or os.getenv("OPENAI_API_KEY", "")
-        if not api_key:
+        self.config = validate_model_config(request_data)
+        if not self.config["api_key"]:
             raise ValueError("Enter an API key before testing")
-        headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
-        if config["api_style"] == "responses":
-            url = responses_url(config["base_url"])
-            payload = {"model": config["model"], "input": "Reply with OK.", "max_output_tokens": 16}
-        else:
-            url = responses_url(config["base_url"]).removesuffix("/responses") + "/chat/completions"
-            payload = {
-                "model": config["model"],
-                "messages": [{"role": "user", "content": "Reply with OK."}],
-                "max_tokens": 8,
-                "stream": False,
-            }
-        response = requests.post(url, headers=headers, json=payload, timeout=20)
-        response.raise_for_status()
-        return {"ok": True, "message": f"Connected to {config['model']}"}
+        self.model_text("Check connectivity.", "Reply with OK.", 32)
+        return {"ok": True, "message": "Review model replied. Review, chat, writing tools and autocomplete are still untested."}
 
     def model_review(self, request_data):
-        text = str(request_data.get("text", "")).strip()[:7000]
+        text = request_data.get("text", "")
         level = request_data.get("level", "natural")
         writing_format = request_data.get("format", "letter")
         audience = request_data.get("audience", "general reader")
         tone = request_data.get("tone", "natural")
-        if not text:
+        if not isinstance(text, str) or not text.strip():
             raise ValueError("Draft cannot be empty")
+        if len(text) > 7000:
+            raise ValueError("Shorten the draft to 7,000 characters or fewer for review.")
         instructions = (
             "You review English writing for a Chinese learner. Infer the writer's communicative intent from the whole draft, then identify only real, useful issues: "
             "grammar, awkward collocation, repetition, unclear meaning, or tone mismatch. Do not overcorrect acceptable personal style. "
@@ -334,22 +351,29 @@ class SwashHandler(SimpleHTTPRequestHandler):
             "Return at most 5 non-overlapping issues. Every quote must exactly match the draft."
         )
         prompt = f"Format: {writing_format}\nAudience: {audience}\nDesired tone: {tone}\nLearner level: {level}\nDraft:\n{text}"
-        output = self.chat_text(instructions, prompt, 700)
+        output = self.model_text(instructions, prompt, 700)
         cleaned = output.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
         try:
             result = json.loads(cleaned)
         except json.JSONDecodeError:
-            result = {"intent": "", "issues": []}
-        result.setdefault("intent", "")
-        result.setdefault("issues", [])
-        result["issues"] = [
-            issue for issue in result["issues"]
-            if isinstance(issue, dict)
-            and str(issue.get("quote", "")) in text
-            and str(issue.get("replacement", "")).strip()
-            and issue.get("replacement") != issue.get("quote")
-        ][:5]
-        return result
+            raise RuntimeError("Review failed. The model returned invalid JSON.") from None
+        if (not isinstance(result, dict) or not isinstance(result.get("issues"), list)
+                or len(result["issues"]) > 5 or not isinstance(result.get("intent", ""), str)
+                or incomplete_output(result)):
+            raise RuntimeError("Review failed. The model returned an invalid review.")
+        issues = []
+        for issue in result["issues"]:
+            if (not isinstance(issue, dict)
+                    or not all(isinstance(issue.get(k), str) and issue[k].strip() for k in ("quote", "replacement", "message"))
+                    or issue["quote"] == issue["replacement"]
+                    or issue.get("severity", "suggestion") not in ("warning", "suggestion")
+                    or not isinstance(issue.get("category", ""), str)):
+                raise RuntimeError("Review failed. The model returned an invalid suggestion.")
+            if issue["quote"] in text:
+                issues.append(issue)
+        if result["issues"] and not issues:
+            raise RuntimeError("Review failed. No suggestions matched the draft.")
+        return {"intent": result.get("intent", ""), "issues": issues}
 
     def model_chat(self, request_data):
         message = str(request_data.get("message", "")).strip()[:2000]
@@ -368,7 +392,7 @@ class SwashHandler(SimpleHTTPRequestHandler):
             "and never replace their whole draft unless asked. When suggesting English, give an immediately usable version."
         )
         prompt = f"Current draft:\n{context}\n\nSelected text:\n{selection or '(none)'}\n\nRecent conversation:\n{transcript or '(none)'}\n\nLearner: {message}"
-        return self.chat_text(instructions, prompt, 500).strip()
+        return self.model_text(instructions, prompt, 500).strip()
 
     def model_assist(self, request_data):
         action = request_data.get("action")
@@ -408,7 +432,7 @@ class SwashHandler(SimpleHTTPRequestHandler):
         else:
             raise ValueError("Invalid assist action")
 
-        output = self.chat_text(instructions, prompt, 350)
+        output = self.model_text(instructions, prompt, 350)
         cleaned = output.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
         try:
             result = json.loads(cleaned)
@@ -417,38 +441,60 @@ class SwashHandler(SimpleHTTPRequestHandler):
         result["source"] = text
         return result
 
-    def chat_text(self, instructions, prompt, max_tokens=120):
-        base_url = os.getenv("OPENAI_BASE_URL") or os.getenv("OPENAI_API_BASE") or "https://api.openai.com"
-        chat_url = responses_url(base_url).removesuffix("/responses") + "/chat/completions"
-        response = self.model_post(chat_url, json={
-            "model": os.getenv("OPENAI_MODEL", "gpt-4.1-mini"),
-            "messages": [{"role": "system", "content": instructions}, {"role": "user", "content": prompt}],
-            "max_tokens": max_tokens,
-            "stream": False,
-        }, timeout=30, headers=self.model_headers())
+    def model_post(self, instructions, prompt, limit, autocomplete=False, stream=False):
+        config = self.config
+        model = config["autocomplete_model" if autocomplete else "model"]
+        url = responses_url(config["base_url"])
+        official = urlparse(url).hostname == "api.openai.com"
+        payload = {"model": model}
+        if config["api_style"] == "responses":
+            payload.update(instructions=instructions, input=prompt, max_output_tokens=limit, store=False)
+            if model == DEFAULT_MODEL:
+                payload["reasoning"] = {"effort": "none"}
+        elif config["api_style"] == "chat":
+            url = url.removesuffix("/responses") + "/chat/completions"
+            payload["messages"] = [{"role": "system", "content": instructions}, {"role": "user", "content": prompt}]
+            payload["stream"] = stream
+            payload["max_completion_tokens" if official or model == DEFAULT_MODEL else "max_tokens"] = limit
+            if model == DEFAULT_MODEL:
+                payload["reasoning_effort"] = "none"
+        else:
+            raise ValueError("API type must be chat or responses")
+        headers = {"Authorization": f"Bearer {config['api_key']}", "Content-Type": "application/json"}
+        response = requests.post(url, json=payload, headers=headers, timeout=30, stream=stream, allow_redirects=False)
         response.raise_for_status()
-        return response.json().get("choices", [{}])[0].get("message", {}).get("content", "")
-
-    def model_headers(self):
-        return {"Authorization": f"Bearer {api_key_value()}", "Content-Type": "application/json", "Accept": "application/json", "User-Agent": "Mozilla/5.0 Swash/1.0"}
-
-    def model_post(self, url, **kwargs):
-        last_error = None
-        for attempt in range(3):
-            try:
-                response = requests.post(url, **kwargs)
-                if response.status_code not in {429, 500, 502, 503, 504} or attempt == 2:
-                    return response
-            except (requests.ConnectionError, requests.Timeout) as error:
-                last_error = error
-                if attempt == 2:
-                    raise
-            time.sleep(0.35 * (2 ** attempt))
-        if last_error:
-            raise last_error
+        if response.status_code != 200:
+            raise RuntimeError("Unexpected model response. Check the provider URL.")
         return response
 
-    def model_completion(self, request_data, text, mode):
+    def model_text(self, instructions, prompt, limit, autocomplete=False):
+        response = self.model_post(instructions, prompt, limit, autocomplete)
+        try:
+            data = response.json()
+            if incomplete_output(data):
+                raise RuntimeError("The provider reported a failed or incomplete response.")
+            if self.config["api_style"] == "responses":
+                if data.get("status") != "completed":
+                    raise RuntimeError("The model response was incomplete.")
+                blocks = data.get("output", [])
+                if any(block.get("status", "completed") != "completed" for block in blocks):
+                    raise RuntimeError("The model response was incomplete.")
+                output = data.get("output_text") or "".join(
+                    part["text"] for block in blocks for part in block.get("content", [])
+                    if part.get("type") == "output_text"
+                )
+            else:
+                choice = data["choices"][0]
+                if choice.get("finish_reason") != "stop" or choice["message"].get("refusal"):
+                    raise RuntimeError("The model response was incomplete or declined.")
+                output = choice["message"]["content"]
+        except (ValueError, KeyError, IndexError, AttributeError, TypeError):
+            raise RuntimeError("The model returned an invalid response.") from None
+        if not isinstance(output, str) or not output.strip():
+            raise RuntimeError("The model returned an empty response.")
+        return output
+
+    def completion_instructions(self, request_data, mode):
         level = request_data.get("level", "natural")
         writing_format = request_data.get("format", "letter")
         audience = request_data.get("audience", "friend")
@@ -462,37 +508,11 @@ class SwashHandler(SimpleHTTPRequestHandler):
             f"Use {level} English, a {tone} tone, and suit a {writing_format} for a {audience}. "
             f"Infer what the writer is trying to say from the entire text and continue that intent coherently. Known intent: {intent or 'infer it yourself'}."
         )
-        responses_payload = {
-            "model": os.getenv("OPENAI_AUTOCOMPLETE_MODEL", "gpt-5.4-mini"),
-            "instructions": instructions,
-            "input": f"Text to continue:\n{text}",
-            "max_output_tokens": 60,
-        }
-        base_url = os.getenv("OPENAI_BASE_URL") or os.getenv("OPENAI_API_BASE") or "https://api.openai.com"
-        headers = self.model_headers()
-        api_style = os.getenv("OPENAI_API_STYLE", "chat").lower()
-        response = self.model_post(responses_url(base_url), json=responses_payload, timeout=20, headers=headers) if api_style == "responses" else None
-        if response is not None and response.ok:
-            data = response.json()
-            output = data.get("output_text", "") or "".join(
-                item.get("text", "")
-                for block in data.get("output", [])
-                for item in block.get("content", [])
-                if item.get("type") == "output_text"
-            )
-        else:
-            chat_url = responses_url(base_url).removesuffix("/responses") + "/chat/completions"
-            response = self.model_post(chat_url, json={
-                "model": os.getenv("OPENAI_AUTOCOMPLETE_MODEL", "gpt-5.4-mini"),
-                "messages": [
-                    {"role": "system", "content": instructions},
-                    {"role": "user", "content": f"Text to continue:\n{text}"},
-                ],
-                "max_tokens": 60,
-                "stream": False,
-            }, timeout=20, headers=headers)
-            response.raise_for_status()
-            output = response.json().get("choices", [{}])[0].get("message", {}).get("content", "")
+        return instructions
+
+    def model_completion(self, request_data, text, mode):
+        instructions = self.completion_instructions(request_data, mode)
+        output = self.model_text(instructions, f"Text to continue:\n{text}", 60, autocomplete=True)
         output = normalize_completion_text(output.strip().strip('"').replace("\n", " "))
         if not output:
             raise RuntimeError("Model returned an empty completion")
@@ -501,28 +521,8 @@ class SwashHandler(SimpleHTTPRequestHandler):
         return output
 
     def stream_completion(self, request_data, text, mode):
-        level = request_data.get("level", "natural")
-        writing_format = request_data.get("format", "letter")
-        audience = request_data.get("audience", "friend")
-        tone = request_data.get("tone", "warm")
-        intent = str(request_data.get("intent", "")).strip()[:500]
-        limit = "2 to 8 words" if mode == "phrase" else "one sentence, at most 24 words"
-        instructions = (
-            "You are an inline English writing autocomplete engine. Continue the user's text, never answer or discuss it. "
-            f"Return only the exact continuation ({limit}), with no quotes, label, or explanation. "
-            "Connect grammatically to the final characters and do not repeat existing text. "
-            f"Use {level} English, a {tone} tone, and suit a {writing_format} for a {audience}. "
-            f"Infer the writer's intention from the full text and continue coherently. Known intent: {intent or 'infer it yourself'}."
-        )
-        base_url = os.getenv("OPENAI_BASE_URL") or os.getenv("OPENAI_API_BASE") or "https://api.openai.com"
-        chat_url = responses_url(base_url).removesuffix("/responses") + "/chat/completions"
-        response = self.model_post(chat_url, json={
-            "model": os.getenv("OPENAI_AUTOCOMPLETE_MODEL", "gpt-5.4-mini"),
-            "messages": [{"role": "system", "content": instructions}, {"role": "user", "content": f"Text to continue:\n{text}"}],
-            "max_tokens": 60,
-            "stream": True,
-        }, timeout=30, headers=self.model_headers(), stream=True)
-        response.raise_for_status()
+        instructions = self.completion_instructions(request_data, mode)
+        response = self.model_post(instructions, f"Text to continue:\n{text}", 60, autocomplete=True, stream=True)
         self.send_response(200)
         self.send_header("Content-Type", "text/plain; charset=utf-8")
         self.send_header("X-Content-Type-Options", "nosniff")
@@ -557,10 +557,6 @@ class SwashHandler(SimpleHTTPRequestHandler):
 
     def log_message(self, fmt, *args):
         print(f"{self.address_string()} - {fmt % args}")
-
-
-def api_key_value():
-    return os.environ["OPENAI_API_KEY"]
 
 
 if __name__ == "__main__":

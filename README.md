@@ -27,7 +27,11 @@
 
 [Open Swash](https://swash.aswaveby.com/) without an account, installation or API key. Paste a short English essay and select **批改这篇** (Review this essay). Swash highlights up to **5** passages, explains each one in Chinese and distinguishes errors from optional wording changes. Accept, skip or edit each change, then select **复制全文** to copy the result.
 
-Select **试试示例** to try the chemistry lab example, then **返回我的作文** to return to your draft. Its two suggestions are built in. The example runs in your browser, leaves your draft untouched and uses no quota.
+[Try the chemistry lab example](https://swash.aswaveby.com/?example=1) or select **试试示例**. Practice with two built-in suggestions, reset the example or select **返回我的作文** to return to your draft. The example uses no quota and stays out of your essay list and review cards.
+
+- **我的作文** (My essays) lets you create, rename, switch and delete essays. Return in the same browser profile to resume the last one. Each keeps its current text, the original from the latest successful review, feedback and progress.
+- **对照原稿** compares the reviewed original with your current draft. You can undo your most recent accept or skip while the draft is unchanged.
+- Save individual suggestions to **错题本** (Review cards) to revisit the original passage, correction, reason and source essay. Mark a card as mastered or remove it when you're ready.
 
 ### Essay and usage limits
 
@@ -36,15 +40,15 @@ Select **试试示例** to try the chemistry lab example, then **返回我的作
 - The site can make up to **50 model calls per day** in total, including failed calls, retries and launch-day checks. Both daily limits reset at **00:00 UTC (08:00 Beijing time)**. The editor shows the remaining daily quota.
 - A separate monthly quota applies sitewide. If it runs out, reviews pause even if daily calls remain. The monthly quota resets on the **first day of each month at 00:00 UTC (08:00 Beijing time)**.
 
-The beta is free for visitors. While reviews are paused, you can still edit, copy and use the example.
+The beta is free for visitors. While reviews are paused, you can still edit, copy, use the example, compare drafts and study saved feedback and cards.
 
 ### Where your writing goes
 
-Manual review is the only online AI feature. When you select **批改这篇**, Swash sends the full essay through Cloudflare AI Gateway to [Cloudflare Workers AI](https://developers.cloudflare.com/workers-ai/platform/data-usage/) for processing. Each submission sends it once, with no automatic retries. Typing, pausing, restoring a draft and applying suggestions stay in the browser. Online word completion also runs locally.
+Manual review is the only online AI feature. When you select **批改这篇**, Swash sends the current essay once through Cloudflare AI Gateway to [Cloudflare Workers AI](https://developers.cloudflare.com/workers-ai/platform/data-usage/). There are no automatic retries. Typing, word completion, switching and restoring essays, applying suggestions and studying cards stay in your browser.
 
 Swash uses a short-lived first-party cookie and anonymous daily counters to enforce limits. It does not fingerprint your device or store essays or feedback in a server database. Swash and its gateway do not log or cache essays or feedback. Avoid submitting sensitive information.
 
-Your draft stays in this browser profile. Anyone using the same profile can see it. To delete your draft, choose **清空草稿** (Clear draft). To remove all local data, close the tab and clear site data for `swash.aswaveby.com` in your browser settings. Copy anything you want to keep first.
+Anyone sharing this browser profile can see your essays, feedback and cards. Copy important work before leaving a shared device or if the browser can't save changes. **清空草稿** (Clear draft) and deleting an essay also remove its feedback and cards. **清除全部学习数据** removes all essays, feedback and cards from this browser. Clearing learning data does not reset the quota.
 
 <a id="run"></a>
 
@@ -54,7 +58,7 @@ The [MIT-licensed source](https://github.com/AsWaveBy/Swash) includes both versi
 
 Without an API key you can use word completion, drafts, the Finished archive and webmail handoff. For AI features, supply your own OpenAI-compatible provider. The beta quota does not cover local use. Your provider may charge for requests and sets its own rate limits and data retention terms.
 
-**With a model configured, completion and automatic review can send your writing to that provider as you type or pause.** Keep `.env` private. It contains plain text and should never be committed or posted in an issue.
+**With a model configured, completion and automatic review can send your writing to that provider as you type or pause.** Chat includes your current draft, selection and recent messages. Saving model settings starts a new chat context and leaves your draft intact. Keep `.env` private. It contains plain text and should never be committed or posted in an issue.
 
 ### Python
 
@@ -63,12 +67,21 @@ Python 3.9 or newer is required. Run the commands below from the repository root
 ```dotenv
 OPENAI_API_KEY=your_own_api_key
 OPENAI_BASE_URL=https://api.openai.com
-OPENAI_MODEL=gpt-4.1-mini
-OPENAI_AUTOCOMPLETE_MODEL=gpt-4.1-mini
+OPENAI_MODEL=gpt-6-luna
+OPENAI_AUTOCOMPLETE_MODEL=gpt-6-luna
 OPENAI_API_STYLE=chat
 ```
 
-`OPENAI_MODEL` handles tutoring and review. `OPENAI_AUTOCOMPLETE_MODEL` can be a faster model for inline completion. Use model names your provider supports. If you have already saved model settings in the Windows app, they take precedence over `.env`.
+`OPENAI_MODEL` handles review, chat and writing tools. `OPENAI_AUTOCOMPLETE_MODEL` handles model-based completion. Both default to [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna). Explicit model names stay in effect. Windows app settings take precedence over `.env`. If you chose `gpt-4.1-mini` on OpenAI, select an available replacement before its [January 14, 2027 shutdown](https://developers.openai.com/api/docs/deprecations/).
+
+Set your provider's base URL (with or without `/v1`) and matching key together in `.env` or together in your environment variables. Choose model IDs your account can access. Both models must support the selected API. Swash uses it for every model request, with no fallback.
+
+| `OPENAI_API_STYLE` | Review, chat and writing tools | Model-based completion |
+| --- | --- | --- |
+| `chat` (default) | Chat Completions | Streams phrases and sentences. Words arrive in full. |
+| `responses` | Responses | All completions arrive in full. |
+
+Review requires a complete JSON reply with quotes that match the draft. An incomplete response, malformed review or suggestions that all fail to match will show a review error.
 
 ```powershell
 python -m pip install -r requirements.txt
@@ -114,7 +127,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\build_windows.ps1
 
 The script writes `dist/Swash-Setup.exe` and `dist/Swash-Portable.zip`. Without Inno Setup 6 it builds only the portable ZIP. The app bundles the local Python service and the interface, picks a free loopback port and opens a WebView2 window. Target computers need Microsoft Edge WebView2 Runtime, which is usually available on Windows 10 and 11. They do not need Python.
 
-API keys are never built into the executable. If you haven’t configured a model, **Model settings** asks for the provider URL, API key, model names and API type, and lets you test the connection before saving. The key is protected for the current Windows account with DPAPI and stored in `%APPDATA%\Swash\config.json`.
+API keys are never built into the executable. In **Model settings**, enter your provider URL, API key, model names and API type. Changing the URL requires a key for that provider. **Test connection** sends a short prompt to the review model only and may incur a charge. A reply confirms connectivity. Review, chat, writing tools and autocomplete still need separate verification. Windows protects the saved key with DPAPI for the current account and stores it in `%APPDATA%\Swash\config.json`.
 
 Unless you configure code signing, Windows may show an unknown-publisher warning.
 
