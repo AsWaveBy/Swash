@@ -2,16 +2,23 @@
 
 ## 页面与模块
 
-- `public/index.html` 和 `public/app.js` 是入口。页面直接使用原生 ES 模块。写作、补全、稿件恢复和批改操作在首屏就绪。文库、导入导出、试练、挑战、错题本、报告、比较与反馈首次使用时加载，失败可重试。
-- `example.js` 和 `trial.js` 只处理临时内容。`challenge.js` 按本地日选题，新建时只把题目写入标题。
+- `public/index.html` 和 `public/app.js` 是入口。页面直接使用原生 ES 模块。`index.html` 在首绘前按网址参数、已存偏好、浏览器语言确定界面语言，样式和 `app.js` 就绪前只显示启动提示，12 秒未完成给出重试，英文页另给中文入口。写作、补全、稿件恢复和批改操作在首屏就绪。文库、导入导出、试练、挑战、错题本、报告、比较与反馈首次使用时加载，失败可重试。
+- `example.js` 和 `trial.js` 只处理临时内容。`prompts.js` 是每日挑战的双语题库，每题有固定题号。`challenge.js` 按本地日选题，新建时把原题写入标题，并在本机库给作文附题号 `promptId`。`prompts.js` 的 `localizedTitle()` 只在题号和原题都对得上时按界面语言显示译题，编辑器、列表、错题本和单稿导出共用。改名即去掉题号，导出只改展示副本，备份不含题号。
 - `schedule.js` 判定复习状态，入口统一安排最近一次到期刷新。`notebook.js` 展开后每页显示 10 条，`documents.js` 每页显示 8 篇。关闭时清理列表和临时节点。`practice.js` 每次展示一道题，与原稿对照共用 `diff.js`，超过 30,000 字符或 400 万个表格单元格时仅显示文本。
 - `categories.js` 从中文讲解粗分问题。`report.js` 打开时各遍历一次作文与收藏。跨篇提示要求同一规则涉及多篇作文和多次批改。
 - `feedback.js` 只接收用户选择的通用原因。公测服务仍只有额度查询和用户手动提交的批改接口。
 
+## 批改服务
+
+- `worker.js` 用 Durable Object `ReviewQuota` 计数，只通过 `providers.js` 的 `reviewProvider(env)` 取批改函数。`REVIEW_PROVIDER` 为 `openai-compatible` 时用 `openaiCompatible()`，为 `workers-ai` 时用 `workersAI()`。值缺失、未知或该路径配置不全时返回 null，接口按 `paused` 停用，不换别家。Durable Object 先确认提供方可用再预扣次数。
+- `openaiCompatible()` 调用 OpenAI 兼容的 Responses 接口。地址和 key 来自加密变量 `REVIEW_API_URL`、`REVIEW_API_KEY`，只接受 https，跳转视为失败。模型和推理档来自 `REVIEW_MODEL`、`REVIEW_REASONING`。请求带 `store: false` 和 JSON 模式，系统提示作为 developer 消息放进 input。未完成、拒答或非 JSON 为 `invalid_result`。`relayError()` 只把转发服务自身的额度用尽回复映射为 `site_limit`，其余失败为 `unavailable`。`workersAI()` 经专用 AI Gateway 调用 Workers AI。两条路径共用 `MAX_TOKENS`，推理 token 也计入。
+- `review.js` 按场景、水平和讲解语言组装指令，每次批改只发一次请求，35 秒超时，不自动重试。每条须在原文唯一定位，重叠的丢弃。结果超过 5 条、未标完成或全部无法定位为 `invalid_result`。中文讲解让模型分 `kind`、`rule`、`reason`、`contrast` 字段返回，校验后合并成一条 `message`。改过去式和补冠词必须带中文对照，任一条不合格整次作废。对外和保存的格式始终是每条一个不超过 500 字符的 `message`。失败都不扣浏览器的成功次数。
+- `chatCompletions()` 的 OpenAI、DeepSeek、千问配置只供本地注入验证，不接 Worker。
+
 ## 保存与离线
 
 - `essay.js` 校验本机库，`library.js` 在同源锁内检查冲突和写后读回。输入时只替换上一次完整校验后定位到的当前作文，重新校验这篇作文，并核对整串写入结果。其他改动使用整库校验。新增长期字段时同步检查 `backup.js` 的导入白名单和来源校验。
-- `sw.js` 预缓存静态白名单。预缓存不执行按需模块。更新资源时同步调整缓存版本，并用旧版已安装的浏览器检查首次打开新链接。接口响应、个人记录与 GitHub 演示图片不进缓存。
+- `sw.js` 预缓存静态白名单，缓存版本为 `revision`。预缓存不执行按需模块。改过的模块列入 `revised`，只在请求带 `?v=<revision>` 时由缓存提供；未改的模块只认无参数或 `?v=1.4`，回滚后的旧页面不会混用新模块。更新资源时同步调整 `revision`、`revised` 和页面里的版本参数（`index.html` 的 importmap、入口及各模块的 import），并用旧版已安装的浏览器检查首次打开新链接。接口响应、个人记录与 GitHub 演示图片不进缓存。
 
 ## 快速检查
 

@@ -10,7 +10,7 @@ import {
   sceneLabel, levelLabel, handledLabel
 } from './i18n.js';
 
-const languageReady = await initLanguages();
+await initLanguages();
 
 const $ = selector => document.querySelector(selector);
 const editor = $('#editor');
@@ -20,7 +20,8 @@ const preview = {
   quote: "I didn't wrote down the time.",
   replacement: "I didn't write down the time.",
   get message() {
-    return explain("助动词“didn't”后应使用动词原形“write”。", 'After “didn’t”, use the base form “write”.');
+    return explain('didn’t 已经表示过去，后面的动词用原形 write，不用过去式 wrote。',
+      '“Didn’t” already marks the past. Use the base form “write” after it, instead of “wrote”.');
   }
 };
 
@@ -56,6 +57,7 @@ const activeEssay = () => state.essays.find(doc => doc.id === state.activeId);
 
 // A second click can supersede an import. Never open a stale dialog over another draft.
 let intent = 0;
+let languageChange;
 const modules = new Map();
 const styles = new Map();
 
@@ -81,7 +83,8 @@ function load(name) {
   if (!modules.get(name)) {
     // Retry a failed request with a fresh URL, then reuse the successful module.
     const retry = modules.has(name) ? '&retry=' + Date.now() : '';
-    modules.set(name, import('./' + name + '.js?v=1.4' + retry).catch(error => {
+    const version = ['challenge', 'documents', 'export'].includes(name) ? '1.4.2' : '1.4';
+    modules.set(name, import('./' + name + '.js?v=' + version + retry).catch(error => {
       modules.set(name, null);
       throw error;
     }));
@@ -92,7 +95,7 @@ function load(name) {
 async function openFeature(name, show, style) {
   const request = ++intent;
   try {
-    const [feature] = await Promise.all([load(name), style && loadStyle(style)]);
+    const [feature] = await Promise.all([load(name), style && loadStyle(style), languageChange]);
     if (request === intent && !document.querySelector('dialog[open]')) show(feature);
   } catch {
     if (request === intent) notify(t('暂时无法打开，请检查网络后重试。仍可继续写作。', 'Check your connection and try again. You can keep writing.'));
@@ -174,7 +177,7 @@ function renderStats(submitting = false) {
   $('#counter').classList.toggle('error', Boolean(invalid));
   editor.setAttribute('aria-invalid', String(Boolean(invalid)));
   $('#copyDraft').disabled = !current.text;
-  $('#openExport').disabled = !current.text.trim() && !current.review;
+  $('#openExport').disabled = $('#quotaExport').disabled = !current.text.trim() && !current.review;
   $('#clearDraft').disabled = !current.text && !current.review && !state.cards.some(card => card.essayId === current.id);
   return code;
 }
@@ -505,6 +508,7 @@ function returnToDraft() {
 
 $('#exampleButton').addEventListener('click', () => current === example ? returnToDraft() : openExample());
 $('#openExample').addEventListener('click', () => openExample());
+$('#quotaExample').addEventListener('click', () => openExample());
 $('#jumpToReview').addEventListener('click', goToReview);
 $('#resetExample').addEventListener('click', resetExample);
 $('#trySentence').addEventListener('click', startTrial);
@@ -592,10 +596,11 @@ $('#openLibrary').addEventListener('click', () => openFeature('documents', ({ se
   });
 }));
 
-function createEssay(title = '') {
+function createEssay(title = '', promptId) {
   const doc = newEssay();
   if (title) {
     doc.title = title;
+    doc.promptId = promptId;
     doc.scene = current.scene;
     doc.level = current.level;
   }
@@ -614,13 +619,18 @@ $('#erase').addEventListener('click', () => {
 });
 
 let exportReady = false;
-$('#openExport').addEventListener('click', () => openFeature('export', ({ setupExport }) => {
-  if (!exportReady) setupExport(() => current);
-  exportReady = true;
-  $('#exportWord').disabled = $('#exportMarkdown').disabled = $('#printEssay').disabled = !current.text.trim();
-  $('#printReport').disabled = !current.review;
-  $('#exportOptions').showModal();
-}));
+function openExport() {
+  openFeature('export', ({ setupExport }) => {
+    if (!exportReady) setupExport(() => current);
+    exportReady = true;
+    $('#exportWord').disabled = $('#exportMarkdown').disabled = $('#printEssay').disabled = !current.text.trim();
+    $('#printReport').disabled = !current.review;
+    $('#exportOptions').showModal();
+  });
+}
+
+$('#openExport').addEventListener('click', openExport);
+$('#quotaExport').addEventListener('click', openExport);
 
 function openCards() {
   openFeature('notebook', ({ openNotebook }) => {
@@ -629,6 +639,7 @@ function openCards() {
 }
 
 $('#openCards').addEventListener('click', openCards);
+$('#quotaCards').addEventListener('click', openCards);
 $('#notebook').addEventListener('close', () => {
   if ($('#notebook').open) return;
   refreshNotebook = undefined;
@@ -749,10 +760,33 @@ function canReview() {
     && Date.parse(quota.resetAt) > Date.now();
 }
 
+function resetMessage(now, reset, monthly) {
+  const tomorrow = new Date(now);
+  tomorrow.setDate(now.getDate() + 1);
+  const sameYear = reset.getFullYear() === now.getFullYear();
+  const today = reset.toDateString() === now.toDateString();
+  const next = reset.toDateString() === tomorrow.toDateString();
+  const time = reset.toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit', hour12: t(false, true) });
+  if (!monthly && sameYear && reset.getMonth() === now.getMonth() && (today || next)
+      && now.getTimezoneOffset() === reset.getTimezoneOffset()) {
+    const day = today ? t('今天', 'today') : t('明天', 'tomorrow');
+    const hour = reset.getHours();
+    const period = hour < 5 ? '凌晨' : hour < 9 ? '早上' : hour < 12 ? '上午'
+      : hour < 13 ? '中午' : hour < 18 ? '下午' : '晚上';
+    const clock = (hour % 12 || 12) + ':' + String(reset.getMinutes()).padStart(2, '0');
+    return t(`${day}${period} ${clock} 恢复。`, ` Resets ${day} at ${time}.`);
+  }
+  const date = reset.toLocaleDateString(locale(), {
+    year: sameYear ? undefined : 'numeric', month: 'short', day: 'numeric'
+  });
+  return t(`当地时间 ${date} ${time} 恢复。`, ` Resets on ${date} at ${time} local time.`);
+}
+
 let resetTimer;
 function renderQuota() {
   clearTimeout(resetTimer);
   const allowed = canReview();
+  let personalLimit = false;
   let summary;
   if (!navigator.onLine) summary = t('离线中。可以继续写作和复习，联网后再批改。', 'Offline. You can write and practice. Reconnect for AI review.');
   else if (checking) summary = t('正在查询今日额度…', 'Checking today’s quota…');
@@ -762,19 +796,24 @@ function renderQuota() {
   else {
     const monthly = Boolean(quota.budgetResetAt);
     const reset = new Date(quota.budgetResetAt || quota.resetAt);
-    const delay = reset.getTime() - Date.now();
+    const now = new Date();
+    const delay = reset - now;
     if (delay <= 0) {
       summary = monthly ? t('已到月额度恢复时间，请刷新额度。', 'The monthly quota has reset. Refresh to check it.') : t('已到每日重置时间，请刷新额度。', 'The daily quota has reset. Refresh to check it.');
     } else if (!allowed) {
-      const time = reset.toLocaleString(locale(), {
-        year: monthly ? 'numeric' : undefined, month: 'short', day: 'numeric',
-        hour: '2-digit', minute: '2-digit', timeZoneName: 'short'
-      });
-      const reason = errorText(monthly ? 'budget_limit' : !quota.remaining ? 'browser_limit' : 'site_limit');
-      summary = reason + t(`当地时间 ${time} 恢复。`, ` Resets ${time} (local time).`);
+      personalLimit = !quota.remaining && Date.parse(quota.resetAt) > now.getTime();
+      const reasons = [];
+      if (personalLimit) reasons.push(errorText('browser_limit'));
+      if (monthly) reasons.push(errorText('budget_limit'));
+      else if (!quota.siteRemaining) reasons.push(errorText('site_limit'));
+      summary = reasons.join(t('', ' ')) + resetMessage(now, reset, monthly);
     }
-    // A month can exceed the timer limit. Repaint locally, never poll the service.
-    if (delay > 0) resetTimer = setTimeout(renderQuota, Math.min(delay + 50, 86400000));
+    // Local midnight can be less or more than 24 hours away. Never poll the service.
+    if (delay > 0) {
+      const midnight = new Date(now).setHours(24, 0, 0, 0);
+      const daily = personalLimit ? Date.parse(quota.resetAt) : Infinity;
+      resetTimer = setTimeout(renderQuota, Math.min(reset.getTime(), midnight, daily) - now + 50);
+    }
   }
   if (summary) {
     $('#quota').textContent = summary;
@@ -785,6 +824,7 @@ function renderQuota() {
     site.textContent = t(`全站剩 ${quota.siteRemaining} / ${DAILY_CALLS} 次`, `Site • ${quota.siteRemaining} of ${DAILY_CALLS} left`);
     $('#quota').replaceChildren(browser, site);
   }
+  $('#quotaActions').hidden = !personalLimit;
   $('#refreshStatus').hidden = !navigator.onLine || Boolean(allowed) || checking || Boolean(pending);
   $('#reviewDraft').disabled = !allowed || checking || Boolean(pending);
   $('#reviewLabel').textContent = pending ? t('批改中…', 'Reviewing…') : t('批改这篇', 'Review this essay');
@@ -872,6 +912,9 @@ async function reviewDraft(event) {
 }
 
 $('#refreshStatus').addEventListener('click', refreshStatus);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) renderQuota();
+});
 window.addEventListener('offline', () => {
   quota = null;
   renderQuota();
@@ -884,6 +927,9 @@ function renderLanguage() {
     for (const option of $('#' + id).options) option.textContent = label(option.value);
   }
   $('#explanation').value = explanationLanguage();
+  $('#quotaExample').textContent = t('试改范文（不占额度）', 'Try a sample (no quota used)');
+  $('#quotaCards').textContent = t('去错题本复习', 'Open Practice');
+  $('#quotaExport').textContent = t('导出当前稿', 'Export current draft');
   $('#counter').title = t(
     `每篇最多 ${MAX_WORDS} 个英文单词，且不超过 ${MAX_BYTES} 字节。`,
     `Up to ${MAX_WORDS} English words and ${MAX_BYTES} bytes per essay.`
@@ -903,11 +949,13 @@ $('#languageButton').addEventListener('click', async event => {
   toggle.disabled = true;
   intent++;
   try {
-    if (await switchInterface()) {
+    languageChange = switchInterface();
+    if (await languageChange) {
       $('#toast').textContent = '';
       renderLanguage();
     } else notify('English didn’t load. 请联网后重试。');
   } finally {
+    languageChange = undefined;
     toggle.disabled = false;
   }
 });
@@ -918,19 +966,16 @@ $('#explanation').addEventListener('change', event => {
     'Applies to your next review. Saved explanations stay in their original language.'));
 });
 renderLanguage();
-if (!languageReady) notify('English didn’t load. 请联网后重试。');
 updateCount();
 const params = new URL(location.href).searchParams;
 if (params.get('example') === '1') {
   await openExample(params.get('practice') === '1');
-  if (!current) {
-    returnToDraft();
-    $('#exampleButton').textContent = t('示例未加载，重试', 'Retry sample');
-    notify(t('示例加载失败，当前是你的作文。可在顶栏重试。', 'The sample didn’t load. This is your own draft. Try again at the top.'));
-  }
+  // A broken sample link must never reveal a personal draft on a shared screen.
+  if (current !== example || !current) throw new Error('Could not load sample');
 } else showDocument(activeEssay());
 editor.disabled = false;
 $('#languageButton').disabled = false;
+renderQuota();
 refreshStatus();
 
 if ('serviceWorker' in navigator && window.isSecureContext) {

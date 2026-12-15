@@ -1,6 +1,7 @@
 import { MAX_ISSUES } from './limits.js';
 import { validPreferences } from './scenes.js';
 import { t } from './i18n.js';
+import { localizedTitle } from './prompts.js?v=1.4.2';
 
 export function newEssay(text = '') {
   return {
@@ -10,7 +11,7 @@ export function newEssay(text = '') {
 }
 
 export function essayTitle(doc) {
-  return doc.title || Array.from(doc.text.trim().split('\n', 1)[0]).slice(0, 48).join('') || t('我的英语作文', 'My English essay');
+  return localizedTitle(doc) || Array.from(doc.text.trim().split('\n', 1)[0]).slice(0, 48).join('') || t('我的英语作文', 'My English essay');
 }
 
 export function newLibrary() {

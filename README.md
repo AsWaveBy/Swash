@@ -73,15 +73,15 @@ A direct visit uses your browser language the first time, with English as the fa
 - Each essay must contain at least one English word. The maximum is **500 English words** and **6,000 UTF-8 bytes**. Shorten longer drafts yourself to choose what gets reviewed.
 - Each browser can complete **1 review per day**, including a review that finds no issues. If a review fails, you can retry manually while capacity remains.
 - The site can make up to **50 model calls per day** in total, including failed calls, retries and launch-day checks. Both daily limits reset at **00:00 UTC**. When you run out, Swash shows the reset time in your device’s time zone.
-- A separate monthly quota applies sitewide. If it runs out, reviews pause even if daily calls remain. The monthly quota resets on the **first day of each month at 00:00 UTC**.
+- A separate spending cap applies sitewide. If it runs out, reviews pause even if daily calls remain. The spending cap has no fixed reset date.
 
 The beta is free for visitors. While reviews are paused, you can still edit, copy, use the example, compare drafts and study saved feedback and cards.
 
 ### Where your writing goes
 
-Manual review is the only online AI feature. When you select **Review this essay**, Swash sends the full text of your current essay, the writing context, your proficiency level and the explanation language once through Cloudflare AI Gateway to [Cloudflare Workers AI](https://developers.cloudflare.com/workers-ai/platform/data-usage/). There are no automatic retries. Typing, word completion, switching and restoring essays, applying suggestions and studying cards stay in your browser.
+Manual review is the only online AI feature. When you select **Review this essay**, Swash sends the full text of your current essay, the writing context, your proficiency level and the explanation language to OpenAI for processing, through a relay service operated by ASWAVEBY LLC. OpenAI handles it under [OpenAI's policies](https://openai.com/policies/). Swash submits each review once and does not retry automatically. Typing, word completion, switching and restoring essays, applying suggestions and studying cards stay in your browser.
 
-Swash uses a short-lived first-party cookie and anonymous daily counters to enforce limits. It does not fingerprint your device or store essays or feedback in a server database. Swash and its gateway do not log or cache essays or feedback. Avoid submitting sensitive information.
+Swash uses a short-lived first-party cookie and anonymous daily counters to enforce limits. Swash itself does not fingerprint your device or store essays or feedback in a server database. The relay records the time, model and usage of each request for billing and troubleshooting, without the essay or feedback. If a request fails, its error record may keep a small part of what came back, possibly including part of the feedback, until it is deleted periodically. Avoid submitting sensitive information.
 
 If a suggestion changes your meaning, select **Report a problem** next to it. Preview the reason, copy it or open an email draft. Swash includes only the reason in the message body and leaves out your writing and the suggestion. You decide whether to send it in your email app.
 

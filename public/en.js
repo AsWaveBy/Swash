@@ -17,7 +17,7 @@ export default {
   dismiss: 'Dismiss',
   suggestion: 'Complete as',
   refresh: 'Refresh quota',
-  privacy: 'Swash sends your full draft, writing context, level and explanation language to Cloudflare Workers AI only when you select Review this essay. Leave out sensitive details.',
+  privacy: 'Only when you select Review this essay does Swash send your full draft, writing context, level and explanation language to OpenAI, through a relay service we operate. Leave out sensitive details.',
   storage: 'Your essays, feedback and practice cards are saved in this browser and visible to others using this profile. Back up or delete them in My essays.',
   sampleNote: 'This sample stays in your browser. It uses no quota and leaves your drafts untouched.',
   jump: 'View suggestions',

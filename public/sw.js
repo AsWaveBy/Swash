@@ -1,13 +1,17 @@
 const home = self.registration.scope;
 const prefix = `swash-shell-${home}-`;
 // Bump this version whenever a shell file changes. Existing tabs keep their complete version.
-const version = prefix + '1.4.0';
+const revision = '1.4.2';
+const version = prefix + revision;
+const revised = new Set([
+  'app.js', 'styles.css', 'i18n.js', 'essay.js', 'prompts.js', 'challenge.js', 'documents.js', 'export.js'
+]);
 const shell = new Set([
   '', 'styles.css', 'practice.css', 'logo.svg', 'fonts/figtree-latin-wght-normal.woff2',
   'manifest.webmanifest', 'icon-192.png', 'icon-512.png',
   'app.js', 'actions.js', 'completion.js', 'essay.js', 'library.js', 'limits.js',
   'backup.js', 'practice.js', 'export.js', 'scenes.js', 'schedule.js', 'ui.js', 'diff.js',
-  'documents.js', 'example.js', 'trial.js', 'challenge.js', 'prompts.css', 'i18n.js', 'en.js',
+  'documents.js', 'example.js', 'trial.js', 'challenge.js', 'prompts.js', 'prompts.css', 'i18n.js', 'en.js',
   'notebook.js', 'categories.js', 'report.js', 'feedback.js', 'feedback.css'
 ].map(path => new URL(path, home).href));
 
@@ -36,10 +40,18 @@ self.addEventListener('fetch', event => {
     && [...url.searchParams].every(([key, value]) => key === 'lang'
       ? value === 'en' || value === 'zh'
       : (key === 'example' || key === 'practice') && value === '1');
-  // Versioned entry points bypass a previous worker on new deep links.
-  // Reuse only our exact shell files, including a retried module request.
-  const key = entry ? home : request.url.replace(/(\.(?:js|css))\?v=1\.4(?:&retry=\d+)?$/, '$1');
+  // Never serve a changed module to an older page, even on the first rollback visit.
+  const key = entry ? home : url.origin + url.pathname;
   if (!shell.has(key)) return;
+  if (!entry) {
+    const name = key.slice(home.length);
+    const changed = revised.has(name);
+    if (changed || url.search) {
+      if (!/\.(js|css)$/.test(name)) return;
+      const query = url.search.replace(/&retry=\d+$/, '');
+      if (query !== '?v=' + (changed ? revision : '1.4')) return;
+    }
+  }
 
   event.respondWith(caches.match(key, { cacheName: version })
     .catch(() => undefined)

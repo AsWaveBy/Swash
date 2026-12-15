@@ -29,6 +29,7 @@ export function setupDocuments({ library, current, progress, selectEssay, remove
       const name = window.prompt(t('作文标题（最多 48 个字，留空则用正文开头）',
         'Enter a title (up to 48 characters). Leave it blank to use the start of the essay.'), essayTitle(doc));
       if (name === null) return;
+      delete doc.promptId;
       doc.title = Array.from(name.trim()).slice(0, 48).join('');
       doc.updatedAt = Date.now();
       library.save();

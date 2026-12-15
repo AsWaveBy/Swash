@@ -1,6 +1,6 @@
 import { DAILY_CALLS, MAX_BYTES, inputError } from './public/limits.js';
 import { validPreferences } from './public/scenes.js';
-import { workersAI } from './providers.js';
+import { reviewProvider } from './providers.js';
 import { review } from './review.js';
 
 const DAY = 86400000;
@@ -132,12 +132,15 @@ export class ReviewQuota {
     const id = request.headers.get(HEADER);
     if (request.method === 'GET') return json(snapshot(this.today(Date.now()), id));
     const draft = await request.json();
+    const provider = reviewProvider(this.env);
+    // A configuration change still taking effect must not stop the site for the rest of the day.
+    if (!provider) return json({ ...snapshot(this.today(Date.now()), id), code: 'paused' }, 503);
     const ticket = this.reserve(id);
     if (ticket.response) return ticket.response;
     await this.storage.setAlarm(ticket.reset);
     await this.storage.sync();
     if (Date.now() >= ticket.reset) return json({ code: 'unavailable' }, 503);
-    const result = await review(draft.text, workersAI(this.env), draft);
+    const result = await review(draft.text, provider, draft);
     return this.finish(id, ticket, result);
   }
 }
@@ -150,7 +153,7 @@ async function api(request, env, url) {
 
   const cookie = request.headers.get('cookie')?.match(/(?:^|;\s*)__Host-swash=([a-f0-9-]{36})(?:;|$)/)?.[1];
   if (!status && !cookie) return json({ code: 'invalid' }, 400);
-  if (!env.QUOTA || !workersAI(env)) {
+  if (!env.QUOTA || !reviewProvider(env)) {
     return json({ enabled: false, code: 'paused', remaining: 0, siteRemaining: 0,
       resetAt: new Date(nextDay(Date.now())).toISOString() }, status ? 200 : 503);
   }

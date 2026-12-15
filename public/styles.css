@@ -133,6 +133,20 @@ button, textarea {
   color: inherit;
 }
 
+#startup {
+  max-width: 28rem;
+  font-family: var(--font-sans);
+}
+
+#startup p {
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+#startup a {
+  color: var(--link);
+}
+
 textarea {
   caret-color: var(--brand);
 }
@@ -567,6 +581,22 @@ kbd + kbd {
   border-color: var(--line-strong);
 }
 
+#quotaActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+#quotaActions button {
+  min-height: 44px;
+  padding-inline: 12px;
+}
+
+#quotaActions button:enabled {
+  color: var(--link);
+}
+
 #privacy, #exampleFooter p {
   color: var(--muted);
 }
@@ -959,6 +989,15 @@ dialog p, .essay-row span {
   html:lang(en) .editor-footer {
     align-items: stretch;
     flex-direction: column;
+  }
+
+  #quotaActions button {
+    flex: 1 0 auto;
+    max-width: 100%;
+  }
+
+  #quotaActions #quotaExample {
+    flex-basis: 100%;
   }
 
   .editor-tools {

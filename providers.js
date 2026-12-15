@@ -1,5 +1,6 @@
-// gpt-oss reasoning tokens count toward this cap. Short essays have used 1,049 to 2,859.
+// Reasoning tokens count toward this cap. gpt-oss used 1,049 to 2,859 on short essays.
 const MAX_TOKENS = 4000;
+const EFFORTS = new Set(['none', 'minimal', 'low', 'medium', 'high', 'xhigh']);
 
 function requestBody(messages) {
   return { messages, stream: false, response_format: { type: 'json_object' } };
@@ -36,7 +37,7 @@ function workersError(error) {
   return { code: 'unavailable' };
 }
 
-// This is the only provider wired into the public Worker. Never fall back to another provider.
+// Selectable alternative for the public Worker. Only REVIEW_PROVIDER=workers-ai enables it.
 export function workersAI(env) {
   if (env.REVIEW_ENABLED !== 'true' || typeof env.AI?.run !== 'function' ||
       (env.REVIEW_PROVIDER !== undefined && env.REVIEW_PROVIDER !== 'workers-ai') ||
@@ -55,6 +56,80 @@ export function workersAI(env) {
       return workersError(error);
     }
   };
+}
+
+function responsesResult(result) {
+  if (!result || result.error || result.status !== 'completed' || result.incomplete_details ||
+      !Array.isArray(result.output) || result.usage?.output_tokens >= MAX_TOKENS) return { code: 'invalid_result' };
+  const parts = result.output.filter(item => item?.type === 'message').flatMap(item => item.content ?? []);
+  if (parts.some(part => part?.type === 'refusal')) return { code: 'invalid_result' };
+  const raw = parts.filter(part => part?.type === 'output_text').map(part => part.text).join('');
+  try {
+    return { data: JSON.parse(raw) };
+  } catch {
+    return { code: 'invalid_result' };
+  }
+}
+
+// A spending cap on the relay key, its user or balance is used up: stop for the UTC day, as with the
+// Workers AI daily limit. Only the relay's own exact replies count, never an upstream error passed through.
+// Per-minute limits, capacity and upstream errors stay plain failures.
+function relayError(status, body) {
+  const { type, code, message } = body?.error ?? {};
+  const spent = status === 429
+    ? (code === 'insufficient_quota' && message === 'API key 额度已用完') ||
+      ['API_KEY_QUOTA_EXHAUSTED', 'USAGE_LIMIT_EXCEEDED'].includes(body?.code) ||
+      (type === 'rate_limit_exceeded' && (/^api key (5小时|日|7天)限额已用完$/.test(message) ||
+        message === 'Monthly usage quota exhausted for this platform.'))
+    : status === 403 && (body?.code === 'INSUFFICIENT_BALANCE' ||
+      (type === 'billing_error' && message === 'insufficient balance'));
+  return { code: spent ? 'site_limit' : 'unavailable' };
+}
+
+// OpenAI-compatible Responses API, configured in the Worker (URL and key as secrets).
+// Every region is treated alike. One request, no retries, and no fallback to another provider.
+export function openaiCompatible(env) {
+  const { REVIEW_API_URL: base, REVIEW_API_KEY: key, REVIEW_MODEL: model } = env;
+  const effort = typeof env.REVIEW_REASONING === 'string' ? env.REVIEW_REASONING.trim() : '';
+  if (env.REVIEW_ENABLED !== 'true' || env.REVIEW_PROVIDER !== 'openai-compatible' ||
+      typeof base !== 'string' || typeof key !== 'string' || !key.trim() ||
+      typeof model !== 'string' || !model.trim() || !EFFORTS.has(effort)) return null;
+  let url;
+  try {
+    // Accept the API base (…/v1, as in client configs) or the full …/responses endpoint.
+    const root = base.trim().replace(/\/+$/, '');
+    url = new URL(root.endsWith('/responses') ? root : root + '/responses');
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) return null;
+
+  return async (messages, signal) => {
+    // Workers only supports "follow" or "manual". A redirect is not ok and the key never follows it.
+    const response = await fetch(url.href, {
+      method: 'POST', signal, redirect: 'manual', cache: 'no-store',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer ' + key.trim() },
+      body: JSON.stringify({
+        model: model.trim(), store: false, stream: false,
+        // The relay only honors JSON mode when the input messages mention JSON, so instructions go in as a developer message.
+        input: messages.map(({ role, content }) => ({ role: role === 'system' ? 'developer' : role, content })),
+        reasoning: { effort }, text: { format: { type: 'json_object' } }, max_output_tokens: MAX_TOKENS
+      })
+    });
+    if (!response.ok) return relayError(response.status, await response.json().catch(() => null));
+    try {
+      return responsesResult(await response.json());
+    } catch {
+      return { code: 'invalid_result' };
+    }
+  };
+}
+
+// The Worker's single entry point. Missing or unknown configuration disables reviews.
+export function reviewProvider(env) {
+  if (env.REVIEW_PROVIDER === 'openai-compatible') return openaiCompatible(env);
+  if (env.REVIEW_PROVIDER === 'workers-ai') return workersAI(env);
+  return null;
 }
 
 // Server-only profiles. No Worker binding, automatic fetch, or client-supplied URL.

@@ -43,11 +43,16 @@ let retry = false;
 async function setInterface(language) {
   let english;
   if (language === 'en') {
+    let timer;
     try {
-      english = (await import(retry ? './en.js?v=1.4&retry=' + Date.now() : './en.js')).default;
+      const resource = import(retry ? './en.js?v=1.4&retry=' + Date.now() : './en.js');
+      const timeout = new Promise((_, reject) => { timer = setTimeout(reject, 12000); });
+      english = (await Promise.race([resource, timeout])).default;
     } catch {
       retry = true;
       return false;
+    } finally {
+      clearTimeout(timer);
     }
   }
   ui = language;
@@ -75,19 +80,18 @@ async function setInterface(language) {
   theme.title = t('切换明暗模式', 'Toggle dark mode');
   const toggle = document.querySelector('#languageButton');
   toggle.querySelector('span').textContent = t('English', '中文');
-  toggle.lang = t('en', 'zh-CN');
-  toggle.title = t('Switch to English', '切换到中文');
+  toggle.querySelector('span').lang = t('en', 'zh-CN');
+  toggle.title = t('切换到英文', 'Switch to Chinese');
+  const chinese = document.querySelector('#explanation option[value="zh"]');
+  chinese.textContent = t('中文', 'Chinese');
+  chinese.lang = locale();
   return true;
 }
 
 export async function initLanguages() {
-  const requested = new URL(location.href).searchParams.get('lang');
-  const browser = /^zh(?:-|$)/i.test(navigator.language) ? 'zh' : 'en';
-  const initial = valid(requested) ? requested : read('swash-ui') ?? browser;
-  const ready = await setInterface(initial);
-  if (!ready) await setInterface('zh');
+  const initial = document.documentElement.lang === 'en' ? 'en' : 'zh';
+  if (!await setInterface(initial)) throw new Error('Could not load English');
   teaching = read('swash-explanation') ?? ui;
-  return ready;
 }
 
 export async function switchInterface() {

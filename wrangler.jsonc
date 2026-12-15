@@ -18,6 +18,8 @@
     "bindings": [{ "name": "QUOTA", "class_name": "ReviewQuota" }]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ReviewQuota"] }],
+  // Keep REVIEW_PROVIDER, REVIEW_MODEL and REVIEW_REASONING as set in the dashboard. Never list them below.
+  "keep_vars": true,
   "vars": {
     "REVIEW_ENABLED": "false",
     "AI_GATEWAY_ID": "swash-public-beta",
