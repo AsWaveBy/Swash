@@ -48,7 +48,7 @@ Most tools correct sentences one at a time or rewrite the whole text. Swash infe
 - The Windows app stores the API key with Windows DPAPI under `%APPDATA%\Swash\config.json`.
 - Origin: Swash is an adaptation of ETOLucy's En-IntelliSense at revision `134c9f9d17097f165a942c59c743c38755ab4ef3`, released under the MIT license. The upstream project is now called WriteMelo and its current version uses GPL-3.0. Code from upstream after that revision must not be merged into Swash.
 - The source is public under the MIT license. Brand assets are not covered by the code license.
-- Undecided: Windows code signing and any paid tier.
+- Paid plans: two optional hosted plans, Plus and Pro, are planned. Prices are to be announced and neither is on sale. Review counts, draft length, models and timing are undecided. Windows code signing is also undecided.
 
 ## Brand Commitments
 
