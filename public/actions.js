@@ -64,7 +64,7 @@ function updateText(doc, text, range, manual = false) {
     }
     const delta = text.length - doc.text.length;
     for (const issue of review.issues) {
-      if (issue.handled) continue;
+      if (issue.handled && issue.handled !== '已跳过') continue;
       if (issue.start >= end) {
         issue.start += delta;
         issue.end += delta;
@@ -124,6 +124,20 @@ export function undo(doc) {
     const end = start + issue.replacement.length;
     updateText(doc, doc.text.slice(0, start) + issue.quote + doc.text.slice(end), { start, end });
   }
+  delete issue.handled;
+  changed(doc);
+  return true;
+}
+
+export function canReopen(doc, issue) {
+  const { review } = doc;
+  return Boolean(issue?.handled === '已跳过' && review && !review.readOnly && review.issues.includes(issue)
+    && review.original.slice(issue.sourceStart, issue.sourceStart + issue.quote.length) === issue.quote
+    && validIssues(doc.text, review.issues.filter(item => !item.handled || item === issue)));
+}
+
+export function reopen(doc, issue) {
+  if (!canReopen(doc, issue)) return false;
   delete issue.handled;
   changed(doc);
   return true;

@@ -1,5 +1,5 @@
 import { handledLabel, t } from './i18n.js';
-import { localizedTitle } from './prompts.js?v=1.4.3';
+import { localizedTitle } from './prompts.js?v=1.4.4';
 
 function download(title, extension, type, data) {
   const name = Array.from(title || t('作文', 'Essay')).slice(0, 48).join('').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_');
@@ -17,7 +17,9 @@ function markdown({ title, text }) {
   download(title, 'md', 'text/markdown;charset=utf-8', heading + body);
 }
 
-function rtfText(text) {
+const cjk = /[\u2e80-\u9fff\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef\u{20000}-\u{2ffff}]+/gu;
+
+function escapeRtf(text) {
   // RTF uses a signed number and one fallback character per UTF-16 code unit.
   return text.replace(/\r\n|[\\{}]|[^\x20-\x7e]/g, char => {
     if (char === '\n' || char === '\r' || char === '\r\n') return '\\par\n';
@@ -28,10 +30,26 @@ function rtfText(text) {
   });
 }
 
+function rtfText(text, fallbackCjk = false) {
+  if (!fallbackCjk) return escapeRtf(text);
+  let result = '';
+  let last = 0;
+  for (const match of text.matchAll(cjk)) {
+    if (match.index > last) result += escapeRtf(text.slice(last, match.index));
+    result += '{\\f1 ' + escapeRtf(match[0]) + '}';
+    last = match.index + match[0].length;
+  }
+  return result + escapeRtf(text.slice(last));
+}
+
 function word({ title, text }) {
-  const header = '{\\rtf1\\ansi\\deff0\\uc1{\\fonttbl{\\f0 Microsoft YaHei;}}\\f0\\fs24 ';
-  const heading = title ? '{\\b\\fs32 ' + rtfText(title) + '}\\par\\par\n' : '';
-  download(title, 'rtf', 'application/rtf', header + heading + rtfText(text) + '}');
+  const english = t(false, true);
+  const fonts = english
+    ? '{\\f0\\fswiss Calibri;}{\\f1\\fnil Microsoft YaHei;}'
+    : '{\\f0\\fnil Microsoft YaHei;}{\\f1\\fswiss Calibri;}';
+  const header = `{\\rtf1\\ansi\\deff0\\uc1{\\fonttbl${fonts}}\\f0\\fs24 `;
+  const heading = title ? '{\\b\\fs32 ' + rtfText(title, english) + '}\\par\\par\n' : '';
+  download(title, 'rtf', 'application/rtf', header + heading + rtfText(text, english) + '}');
 }
 
 function add(parent, tag, text) {

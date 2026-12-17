@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -37,13 +37,14 @@
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="apple-touch-icon" href="icon-192.png" />
     <!-- An installed worker can serve its old assets on the first visit to a new deep link. -->
-    <link rel="preload" as="style" href="styles.css?v=1.4.3" />
-    <noscript><link rel="stylesheet" href="styles.css?v=1.4.3" /></noscript>
+    <link rel="preload" as="style" href="styles.css?v=1.4.4" />
+    <noscript><link rel="stylesheet" href="styles.css?v=1.4.4" /></noscript>
     <script type="importmap">
       {
         "imports": {
-          "./i18n.js": "./i18n.js?v=1.4.3",
-          "./essay.js?v=1.4": "./essay.js?v=1.4.3"
+          "./i18n.js": "./i18n.js?v=1.4.4",
+          "./essay.js?v=1.4": "./essay.js?v=1.4.4",
+          "./actions.js?v=1.4": "./actions.js?v=1.4.4"
         }
       }
     </script>
@@ -53,7 +54,7 @@
       <strong>Swash</strong>
       <p role="status"></p>
       <button type="button" class="secondary" hidden></button>
-      <a hidden>Open in Chinese</a>
+      <a hidden href="https://aswaveby.com/">Back to Aswaveby</a>
     </div>
     <script type="module">
       const panel = document.querySelector('#startup');
@@ -69,13 +70,10 @@
         status.textContent = english ? 'Swash couldn’t finish loading. Check your connection and try again.'
           : 'Swash 未能加载完成，请检查网络后重试。';
         retry.hidden = false;
-        if (english) {
-          const url = new URL(location.href);
-          url.searchParams.set('lang', 'zh');
-          const fallback = panel.querySelector('a');
-          fallback.href = url;
-          fallback.hidden = false;
-        }
+        const fallback = panel.querySelector('a');
+        fallback.href = english ? 'https://aswaveby.com/' : 'https://aswaveby.com/zh/';
+        fallback.textContent = english ? 'Back to Aswaveby' : '返回 Aswaveby 官网';
+        fallback.hidden = false;
       }
       const timeout = setTimeout(recover, 12000);
       // Don't let a stalled stylesheet block the loading message or the retry button.
@@ -88,7 +86,7 @@
         document.head.append(link);
       });
       try {
-        await Promise.all([styles, import('./app.js?v=1.4.3')]);
+        await Promise.all([styles, import('./app.js?v=1.4.4')]);
         clearTimeout(timeout);
         panel.remove();
         document.documentElement.classList.remove('starting');
@@ -100,25 +98,26 @@
     <header class="topbar">
       <div class="topbar-inner">
         <span class="brand"><img src="logo.svg" alt="" width="32" height="32" />Swash</span>
-        <span class="beta" data-copy="beta">免费公测</span>
-        <nav id="learning" aria-label="本机学习">
+        <a class="brand-by" href="https://aswaveby.com/" data-path="" data-copy="byAswaveby">by Aswaveby</a>
+        <span class="beta" data-copy="beta">Free beta</span>
+        <nav id="learning" aria-label="Learning tools">
           <button id="openLibrary" type="button" aria-haspopup="dialog">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 10h18"/></svg>
-            <span data-copy="essays">我的作文</span>
+            <span data-copy="essays">My essays</span>
           </button>
           <button id="openCards" type="button" aria-haspopup="dialog">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z"/></svg>
-            <span data-copy="cards">错题本</span><span id="dueCount" aria-label="现在可练 0 条">0</span>
+            <span data-copy="cards">Practice</span><span id="dueCount" aria-label="0 due for practice">0</span>
           </button>
-          <button id="openChallenge" type="button" aria-haspopup="dialog" data-copy="challenge">每日挑战</button>
-          <button id="openReport" type="button" aria-haspopup="dialog" data-copy="report">学习报告</button>
+          <button id="openChallenge" type="button" aria-haspopup="dialog" data-copy="challenge">Daily challenge</button>
+          <button id="openReport" type="button" aria-haspopup="dialog" data-copy="report">Learning report</button>
         </nav>
-        <button id="exampleButton" type="button" class="secondary">试试示例</button>
-        <button id="languageButton" type="button" title="切换到英文" disabled>
+        <button id="exampleButton" type="button" class="secondary">Try sample</button>
+        <button id="languageButton" type="button" title="Switch to Chinese" disabled>
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>
-          <span lang="en">English</span>
+          <span lang="zh-CN">中文</span>
         </button>
-        <button id="themeButton" type="button" aria-label="深色模式" aria-pressed="false" title="切换明暗模式">
+        <button id="themeButton" type="button" aria-label="Dark mode" aria-pressed="false" title="Toggle dark mode">
           <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" /></svg>
           <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" /></svg>
         </button>
@@ -127,49 +126,60 @@
     <main>
       <section class="workspace" aria-labelledby="documentType">
         <div class="heading">
-          <h1 id="documentType" tabindex="-1">我的英语作文</h1>
-          <span id="saveStatus"></span>
+          <div class="title-wrap">
+            <h1 id="documentType" tabindex="0">My English essay</h1>
+            <input id="titleInput" type="text" maxlength="48" autocomplete="off" hidden aria-label="Essay title" placeholder="Leave blank to use the start of the essay" />
+          </div>
+          <div class="heading-actions">
+            <span id="saveStatus"></span>
+            <button id="toolbarNewEssay" type="button" class="secondary" data-copy="toolbarNewEssay">+ New essay</button>
+          </div>
         </div>
+        <p id="workspaceIntro" class="workspace-intro" data-copy="intro">An English writing coach by ASWAVEBY LLC — explains the rule behind each suggested edit and never ghostwrites.</p>
         <p id="saveError" class="error" role="alert"></p>
         <div id="preferences">
-          <label><span data-copy="scene">写作场景</span><select id="scene"></select></label>
-          <label><span data-copy="level">英语水平</span><select id="level"></select></label>
-          <label><span data-copy="explanation">讲解语言</span><select id="explanation">
-            <option value="zh" lang="zh-CN">中文</option>
+          <label><span data-copy="scene">Writing context</span><select id="scene"></select></label>
+          <label><span data-copy="level">Level</span><select id="level"></select></label>
+          <label><span data-copy="explanation">Explanations</span><select id="explanation">
             <option value="en" lang="en">English</option>
+            <option value="zh" lang="en">Chinese</option>
           </select></label>
         </div>
         <div class="paper">
           <div class="editor-tools">
-            <span id="counter"><strong id="wordCount">0</strong> / <span id="wordLimit"></span> <span data-copy="words">词</span></span>
+            <span id="counter"><strong id="wordCount">0</strong> / <span id="wordLimit">500</span> <span data-copy="words">words</span></span>
             <button id="copyDraft" type="button">
               <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="3" /><path d="M15 5a2 2 0 0 0-2-2H6a3 3 0 0 0-3 3v7a2 2 0 0 0 2 2" /></svg>
-              <span data-copy="copy">复制全文</span>
+              <span data-copy="copy">Copy text</span>
             </button>
-            <button id="openExport" type="button" aria-haspopup="dialog" hidden data-copy="export">导出</button>
-            <button id="clearDraft" type="button" data-copy="clear">清空草稿</button>
-            <button id="resetExample" type="button" hidden data-copy="reset">重置示例</button>
+            <button id="openExport" type="button" aria-haspopup="dialog" hidden data-copy="export">Export</button>
+            <button id="clearDraft" type="button" data-copy="clear">Clear draft</button>
+            <button id="resetExample" type="button" hidden data-copy="reset">Reset sample</button>
           </div>
           <div class="editor-wrap">
-            <div id="editorMirror" aria-hidden="true"><span id="mirrorText"></span><span id="ghostText"></span></div>
+            <div id="editorMirror" aria-hidden="true"><span id="mirrorText"></span></div>
             <textarea id="editor" lang="en" spellcheck="false" autocomplete="off" autocorrect="off" wrap="soft"
-              aria-label="英语作文正文" aria-describedby="counter shortcuts inputError"
-              placeholder="在这里写作，或粘贴一篇英语短文…" disabled></textarea>
-          </div>
-          <div class="completion">
-            <span id="shortcuts"><kbd>Tab</kbd> <span data-copy="complete">补全单词</span> <kbd>Esc</kbd> <span data-copy="dismiss">忽略</span></span>
-            <button id="suggestionBar" type="button" tabindex="-1" hidden><span data-copy="suggestion">补全为</span> <b id="barText" lang="en"></b></button>
+              aria-label="Essay text" aria-describedby="counter inputError"
+              placeholder="Write or paste your English draft here…" disabled></textarea>
           </div>
         </div>
         <p id="inputError" class="error" role="alert"></p>
+        <div id="blankStarter" hidden>
+          <p data-copy="blankPrompt">Want to test a real AI review right away?</p>
+          <button id="loadTestDraft" type="button" class="secondary" data-copy="loadTestDraft">Load a short test draft</button>
+        </div>
+        <div id="reviewReady" role="status" hidden>
+          <span id="reviewReadyText"></span>
+          <button id="jumpToReady" type="button" class="secondary">View suggestions</button>
+        </div>
         <div id="submission">
           <div class="editor-footer">
             <div class="allowance">
-              <div id="quota" role="status">正在查询今日额度…</div>
-              <button id="refreshStatus" type="button" hidden data-copy="refresh">刷新额度</button>
+              <div id="quota" role="status">Checking today’s quota…</div>
+              <button id="refreshStatus" type="button" hidden data-copy="refresh">Refresh quota</button>
             </div>
             <button id="reviewDraft" class="primary" type="button" aria-describedby="quota privacy" disabled>
-              <span id="reviewLabel">批改这篇</span>
+              <span id="reviewLabel">Review this essay</span>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
             </button>
           </div>
@@ -178,28 +188,28 @@
             <button id="quotaCards" type="button" class="secondary" aria-haspopup="dialog"></button>
             <button id="quotaExport" type="button" class="secondary" aria-haspopup="dialog"></button>
           </div>
-          <p id="privacy"><span data-copy="privacy">点击批改才会把这篇全文、写作场景、水平和讲解语言，经 ASWAVEBY LLC 运营的后端服务交给 OpenAI 处理。请勿提交敏感信息。</span><br /><span data-copy="storage">作文、反馈和错题保存在此浏览器，共用设备的人也可能看到。可在「我的作文」中备份或清除。</span></p>
+          <p id="privacy"><span data-copy="privacy">Only when you select Review this essay does Swash send your full draft, writing context, level and explanation language to OpenAI, through a backend service operated by ASWAVEBY LLC. Leave out sensitive details.</span><br /><span data-copy="storage">Your essays, feedback and practice cards are saved in this browser and visible to others using this profile. Back up or delete them in My essays.</span></p>
         </div>
         <div id="exampleFooter" hidden>
-          <p data-copy="sampleNote">这是本地示例，不发送正文，不占用额度。改动不会写入你的草稿。</p>
-          <button id="jumpToReview" type="button" class="primary" data-copy="jump">查看建议</button>
+          <p data-copy="sampleNote">This sample stays in your browser. It uses no quota and leaves your drafts untouched.</p>
+          <button id="jumpToReview" type="button" class="primary" data-copy="jump">View suggestions</button>
         </div>
-        <noscript>请开启 JavaScript 后使用作文编辑和批改功能。 Enable JavaScript to write and review essays.</noscript>
+        <noscript>Enable JavaScript to write and review essays. 请开启 JavaScript 后使用作文编辑和批改功能。</noscript>
       </section>
 
       <aside class="coach-panel" aria-labelledby="reviewTitle">
         <div class="heading">
-          <h2 id="reviewTitle" tabindex="-1" data-copy="suggestions">批改建议</h2>
-          <button id="copyReview" type="button" hidden data-copy="copyReview">复制建议</button>
+          <h2 id="reviewTitle" tabindex="-1" data-copy="suggestions">Suggestions</h2>
+          <button id="copyReview" type="button" hidden data-copy="copyReview">Copy suggestions</button>
         </div>
         <p id="reviewStatus" role="status"></p>
         <div id="reviewTools">
-          <button id="compare" type="button" class="secondary" aria-haspopup="dialog" hidden data-copy="compare">对照原稿</button>
-          <button id="undo" type="button" hidden data-copy="undo">撤销上一步</button>
+          <button id="compare" type="button" class="secondary" aria-haspopup="dialog" hidden data-copy="compare">Compare with original</button>
+          <button id="undo" type="button" hidden data-copy="undo">Undo</button>
         </div>
         <div id="issueList"></div>
         <div id="exampleNext" hidden>
-          <button id="trySentence" type="button" class="primary" data-copy="try">换一句试试</button>
+          <button id="trySentence" type="button" class="primary" data-copy="try">Try another sentence</button>
           <button id="returnDraft" type="button"></button>
         </div>
         <div id="trial"></div>
@@ -208,91 +218,92 @@
           <div id="processedList"></div>
         </details>
         <div id="preview">
-          <h3 data-copy="preview">示例中的一处修改</h3>
+          <h3 data-copy="preview">A sample edit</h3>
           <div id="previewIssue"></div>
-          <button id="openExample" type="button" class="secondary" data-copy="open">试改完整示例</button>
-          <p data-copy="local">不发送正文，不占用额度。</p>
+          <button id="openExample" type="button" class="secondary" data-copy="open">Try the full sample</button>
+          <p data-copy="local">No text is sent. No quota is used.</p>
         </div>
       </aside>
     </main>
     <footer>
       <span>© 2026 ASWAVEBY LLC</span>
-      <a href="https://aswaveby.com/zh/" data-path="" data-copy="site">Aswaveby 官网</a>
-      <a href="https://aswaveby.com/zh/privacy/" data-path="privacy/" data-copy="policy">隐私说明</a>
-      <a href="https://aswaveby.com/zh/terms/" data-path="terms/" data-copy="terms">使用条款</a>
-      <a href="https://aswaveby.com/zh/contact/" data-path="contact/" data-copy="contact">联系</a>
+      <a href="https://aswaveby.com/" data-path="" data-copy="site">Aswaveby</a>
+      <a href="https://aswaveby.com/privacy/" data-path="privacy/" data-copy="policy">Privacy</a>
+      <a href="https://aswaveby.com/terms/" data-path="terms/" data-copy="terms">Terms</a>
+      <a href="https://aswaveby.com/contact/" data-path="contact/" data-copy="contact">Contact</a>
+      <a href="mailto:hello@aswaveby.com">hello@aswaveby.com</a>
       <a href="https://github.com/AsWaveBy/Swash">GitHub</a>
     </footer>
 
     <dialog id="library" aria-labelledby="libraryTitle">
       <div class="heading">
-        <h2 id="libraryTitle" data-copy="essays">我的作文</h2>
-        <button type="button" data-close data-copy="close">关闭</button>
+        <h2 id="libraryTitle" data-copy="essays">My essays</h2>
+        <button type="button" data-close data-copy="close">Close</button>
       </div>
-      <button type="button" class="primary" id="newEssay" data-copy="newEssay">新建作文</button>
+      <button type="button" class="primary" id="newEssay" data-copy="newEssay">New essay</button>
       <div id="essays"></div>
       <div id="essayPages"></div>
-      <h3 data-copy="backup">本机备份</h3>
-      <p data-copy="backupHint">备份包含所有作文、批改记录和错题进度。换设备时可导入，不会覆盖已有作文。</p>
+      <h3 data-copy="backup">Local backup</h3>
+      <p data-copy="backupHint">Back up your essays, reviews and practice progress. Import the file on another device without overwriting existing essays.</p>
       <div class="backup-actions">
-        <button type="button" id="exportLibrary" class="secondary" data-copy="download">下载备份</button>
-        <button type="button" id="importLibrary" data-copy="import">导入备份</button>
+        <button type="button" id="exportLibrary" class="secondary" data-copy="download">Download backup</button>
+        <button type="button" id="importLibrary" data-copy="import">Import backup</button>
         <input id="backupFile" type="file" accept=".json,application/json" hidden />
       </div>
       <p id="backupStatus" role="status"></p>
-      <button type="button" id="erase" class="danger" data-copy="erase">清除全部学习数据</button>
+      <button type="button" id="erase" class="danger" data-copy="erase">Clear all learning data</button>
     </dialog>
     <dialog id="exportOptions" aria-labelledby="exportTitle">
       <div class="heading">
-        <h2 id="exportTitle" data-copy="exportTitle">导出这篇作文</h2>
-        <button type="button" data-close data-copy="close">关闭</button>
+        <h2 id="exportTitle" data-copy="exportTitle">Export this essay</h2>
+        <button type="button" data-close data-copy="close">Close</button>
       </div>
-      <h3 data-copy="current">下载当前稿</h3>
+      <h3 data-copy="current">Download current draft</h3>
       <div class="backup-actions">
-        <button type="button" class="secondary" id="exportWord" data-copy="word">Word 兼容文档 (.rtf)</button>
+        <button type="button" class="secondary" id="exportWord" data-copy="word">Word-compatible file (.rtf)</button>
         <button type="button" class="secondary" id="exportMarkdown">Markdown (.md)</button>
       </div>
-      <h3 data-copy="print">打印或另存为 PDF</h3>
-      <p data-copy="printHint">在打印窗口中选择「另存为 PDF」。批改报告包含提交时的原稿和当时的讲解。</p>
+      <h3 data-copy="print">Print or save as PDF</h3>
+      <p data-copy="printHint">Choose “Save as PDF” in the print dialog. The review report includes your submitted draft and the original explanations.</p>
       <div class="backup-actions">
-        <button type="button" class="secondary" id="printEssay" data-copy="draft">当前稿</button>
-        <button type="button" class="secondary" id="printReport" data-copy="printReport">批改报告</button>
+        <button type="button" class="secondary" id="printEssay" data-copy="draft">Current draft</button>
+        <button type="button" class="secondary" id="printReport" data-copy="printReport">Review report</button>
       </div>
     </dialog>
     <dialog id="notebook" aria-labelledby="cardsTitle">
       <div class="heading">
-        <h2 id="cardsTitle" tabindex="-1" data-copy="cards">错题本</h2>
-        <button type="button" data-close data-copy="close">关闭</button>
+        <h2 id="cardsTitle" tabindex="-1" data-copy="cards">Practice</h2>
+        <button type="button" data-close data-copy="close">Close</button>
       </div>
       <p id="cardSummary" role="status"></p>
       <div id="practice"></div>
       <details id="savedCards">
-        <summary data-copy="all">查看全部收藏和讲解</summary>
+        <summary data-copy="all">View all saved cards and explanations</summary>
         <div id="cards"></div>
       </details>
     </dialog>
     <dialog id="comparison" aria-labelledby="compareTitle">
       <div class="heading">
-        <h2 id="compareTitle" data-copy="compare">对照原稿</h2>
-        <button type="button" data-close data-copy="close">关闭</button>
+        <h2 id="compareTitle" data-copy="compare">Compare with original</h2>
+        <button type="button" data-close data-copy="close">Close</button>
       </div>
       <p id="compareSummary"></p>
       <div class="versions">
-        <section><h3 data-copy="original">批改时的原稿</h3><p id="original" lang="en"></p></section>
-        <section><h3 data-copy="draft">当前稿</h3><p id="revised" lang="en"></p></section>
+        <section><h3 data-copy="original">Submitted draft</h3><p id="original" lang="en"></p></section>
+        <section><h3 data-copy="draft">Current draft</h3><p id="revised" lang="en"></p></section>
       </div>
     </dialog>
 
     <template id="issueTemplate">
       <article class="review-issue">
-        <div class="issue-heading"><h3></h3><button type="button" class="bookmark">收藏</button></div>
+        <div class="issue-heading"><h3></h3><button type="button" class="bookmark">Save</button></div>
         <del lang="en"></del>
         <ins lang="en"></ins>
         <p></p>
         <div class="issue-actions">
-          <button class="issue-apply secondary" type="button" data-copy="accept">采纳</button>
-          <button class="issue-edit" type="button" data-copy="edit">手动修改</button>
-          <button class="issue-skip" type="button" data-copy="skip">跳过</button>
+          <button class="issue-apply secondary" type="button" data-copy="accept">Accept</button>
+          <button class="issue-edit" type="button" data-copy="edit">Edit</button>
+          <button class="issue-skip" type="button" data-copy="skip">Skip</button>
         </div>
       </article>
     </template>

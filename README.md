@@ -79,7 +79,7 @@ The beta is free for visitors. While reviews are paused, you can still edit, cop
 
 ### Where your writing goes
 
-Manual review is the only online AI feature. When you select **Review this essay**, Swash sends the full text of your current essay, the writing context, your proficiency level and the explanation language to OpenAI for processing, through a backend service operated by ASWAVEBY LLC. OpenAI handles it under [OpenAI's policies](https://openai.com/policies/). Swash submits each review once and does not retry automatically. Typing, word completion, switching and restoring essays, applying suggestions and studying cards stay in your browser.
+Manual review is the only online AI feature. When you select **Review this essay**, Swash sends the full text of your current essay, the writing context, your proficiency level and the explanation language to OpenAI for processing, through a backend service operated by ASWAVEBY LLC. OpenAI handles it under [OpenAI's policies](https://openai.com/policies/). Swash submits each review once and does not retry automatically. Typing, switching and restoring essays, applying suggestions and studying cards stay in your browser.
 
 Swash uses a short-lived first-party cookie and anonymous daily counters to enforce limits. Swash itself does not fingerprint your device or store essays or feedback in a server database. Our backend service records the time, model and usage of each request for billing and troubleshooting, without the essay or feedback. If a request fails, its error record may keep a small part of what came back, possibly including part of the feedback, until it is deleted periodically. Avoid submitting sensitive information.
 
@@ -175,7 +175,7 @@ Unless you configure code signing, Windows may show an unknown-publisher warning
 Swash builds on [ETOLucy](https://github.com/ETOLucy)’s [En-IntelliSense at revision `134c9f9`](https://github.com/ETOLucy/WriteMelo/tree/134c9f9d17097f165a942c59c743c38755ab4ef3), released under MIT. Thanks to ETOLucy for the original work. The upstream project is now called WriteMelo. Swash does not include later upstream code, including the GPL-3.0 versions.
 
 - **Source code** is licensed under [MIT](LICENSE). Retain both copyright notices and the permission notice when redistributing copies or substantial portions.
-  - Copyright (c) 2026 Hixz12
+  - Copyright (c) 2026 ASWAVEBY LLC
   - Copyright (c) 2026 ETOLucy
 - **Figtree** is distributed under the [SIL Open Font License 1.1](fonts/Figtree-OFL.txt).
 - **Branding** is separate. The MIT license grants no trademark rights to the Swash or Aswaveby names or logos.

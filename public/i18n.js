@@ -1,18 +1,20 @@
 import { levels, scenes } from './scenes.js';
 
-let ui = 'zh';
-let teaching = 'zh';
+let ui = 'en';
+let teaching = 'en';
 const valid = value => value === 'en' || value === 'zh';
+const englishSceneOrder = ['general', 'academic', 'business', 'ielts', 'daily', 'cet4', 'cet6'];
 export const t = (zh, en) => ui === 'en' ? en : zh;
 export const explain = (zh, en) => teaching === 'en' ? en : zh;
 export const locale = () => t('zh-CN', 'en');
 export const explanationLanguage = () => teaching;
+export const sceneOrder = () => ui === 'en' ? englishSceneOrder : Object.keys(scenes);
 export const levelLabel = key => t(levels[key], {
   beginner: 'Beginner', intermediate: 'Intermediate', advanced: 'Advanced'
 }[key]);
 export const sceneLabel = key => t(scenes[key], {
-  general: 'General English', cet4: 'CET-4', cet6: 'CET-6', ielts: 'IELTS writing',
-  academic: 'Academic writing', business: 'Business email', daily: 'Conversation'
+  general: 'General English', cet4: 'College English (CET-4)', cet6: 'College English (CET-6)',
+  ielts: 'IELTS writing', academic: 'Academic writing', business: 'Business email', daily: 'Conversation'
 }[key]);
 
 // Keep the original decision values in the library so old backups still merge.
@@ -41,13 +43,13 @@ export function setExplanation(language) {
 const original = new WeakMap();
 let retry = false;
 async function setInterface(language) {
-  let english;
-  if (language === 'en') {
+  let chinese;
+  if (language === 'zh') {
     let timer;
     try {
-      const resource = import('./en.js?v=1.4.3' + (retry ? '&retry=' + Date.now() : ''));
+      const resource = import('./zh.js?v=1.4.4' + (retry ? '&retry=' + Date.now() : ''));
       const timeout = new Promise((_, reject) => { timer = setTimeout(reject, 12000); });
-      english = (await Promise.race([resource, timeout])).default;
+      chinese = (await Promise.race([resource, timeout])).default;
     } catch {
       retry = true;
       return false;
@@ -60,18 +62,21 @@ async function setInterface(language) {
   for (const root of [document, document.querySelector('#issueTemplate').content]) {
     for (const node of root.querySelectorAll('[data-copy]')) {
       if (!original.has(node)) original.set(node, node.textContent);
-      node.textContent = english?.[node.dataset.copy] ?? original.get(node);
+      node.textContent = chinese?.[node.dataset.copy] ?? original.get(node);
     }
   }
-  for (const link of document.querySelectorAll('footer a[data-path]')) {
+  for (const link of document.querySelectorAll('a[data-path]')) {
     link.href = 'https://aswaveby.com/' + t('zh/', '') + link.dataset.path;
   }
   document.title = t('Swash · 英语写作教练', 'Swash · English writing coach');
   document.querySelector('meta[name="description"]').content = t(
-    '用 Swash 练习英语写作。粘贴英文短文，选择中文或英文讲解，逐条决定怎么改。免费公测，无需注册。',
-    'Practice writing in English with Swash. Get explanations in English or Chinese and choose which edits to make. Free beta, no signup.'
+    '用 Swash 练习英语写作。粘贴英文短文，选择中文或英文讲解，逐条决定怎么改。ASWAVEBY LLC 运营的免费公测，无需注册。',
+    'Practice writing in English with Swash. Get explanations in English or Chinese and choose which edits to make. Free public beta operated by ASWAVEBY LLC — no sign-up.'
   );
   document.querySelector('#learning').setAttribute('aria-label', t('本机学习', 'Learning tools'));
+  const titleInput = document.querySelector('#titleInput');
+  titleInput.setAttribute('aria-label', t('作文标题', 'Essay title'));
+  titleInput.placeholder = t('留空则用正文开头', 'Leave blank to use the start of the essay');
   const editor = document.querySelector('#editor');
   editor.setAttribute('aria-label', t('英语作文正文', 'Essay text'));
   editor.placeholder = t('在这里写作，或粘贴一篇英语短文…', 'Write or paste your English draft here…');
@@ -82,15 +87,15 @@ async function setInterface(language) {
   toggle.querySelector('span').textContent = t('English', '中文');
   toggle.querySelector('span').lang = t('en', 'zh-CN');
   toggle.title = t('切换到英文', 'Switch to Chinese');
-  const chinese = document.querySelector('#explanation option[value="zh"]');
-  chinese.textContent = t('中文', 'Chinese');
-  chinese.lang = locale();
+  const chineseOption = document.querySelector('#explanation option[value="zh"]');
+  chineseOption.textContent = t('中文', 'Chinese');
+  chineseOption.lang = locale();
   return true;
 }
 
 export async function initLanguages() {
   const initial = document.documentElement.lang === 'en' ? 'en' : 'zh';
-  if (!await setInterface(initial)) throw new Error('Could not load English');
+  if (!await setInterface(initial)) throw new Error('Could not load Chinese');
   teaching = read('swash-explanation') ?? ui;
 }
 

@@ -79,7 +79,7 @@
 
 ### 正文发给谁，草稿存在哪里
 
-在线版的 AI 功能仅限手动批改。只有点 **批改这篇**，Swash 才会把当前作文全文、写作场景、英语水平和讲解语言，经 ASWAVEBY LLC 运营的后端服务交给 OpenAI，按 [OpenAI 的政策](https://openai.com/policies/)处理。Swash 每次只提交一次，不会自动重试。输入、单词补全、切换或恢复作文、采纳建议和复习错题都在浏览器内完成。
+在线版的 AI 功能仅限手动批改。只有点 **批改这篇**，Swash 才会把当前作文全文、写作场景、英语水平和讲解语言，经 ASWAVEBY LLC 运营的后端服务交给 OpenAI，按 [OpenAI 的政策](https://openai.com/policies/)处理。Swash 每次只提交一次，不会自动重试。输入、切换或恢复作文、采纳建议和复习错题都在浏览器内完成。
 
 Swash 用本站设置的短期 Cookie 和每日匿名计数来限制用量。Swash 本身不采集设备指纹，也不把正文或批改结果存进服务端数据库。该后端服务会记下每次调用的时间、所用模型和用量，用于计费和排查故障，不含作文正文和批改结果。调用出错时，错误记录可能留下出错时的少量返回内容，其中可能有部分批改结果，这类记录会定期删除。请避免提交敏感内容。
 
@@ -175,7 +175,7 @@ API Key 不会打包进程序。在 **Model settings** 填写服务地址、API 
 Swash 基于 [ETOLucy](https://github.com/ETOLucy) 按 MIT 协议发布的 [En-IntelliSense 历史版本 `134c9f9`](https://github.com/ETOLucy/WriteMelo/tree/134c9f9d17097f165a942c59c743c38755ab4ef3) 开发。感谢 ETOLucy 的原创工作。上游项目现已更名为 WriteMelo。Swash 没有引入这一提交之后的上游代码，包括后续 GPL-3.0 版本。
 
 - **源码**采用 [MIT 协议](LICENSE)。分发副本或其中的实质部分时，请保留两份版权声明和许可声明。
-  - Copyright (c) 2026 Hixz12
+  - Copyright (c) 2026 ASWAVEBY LLC
   - Copyright (c) 2026 ETOLucy
 - **Figtree 字体**采用 [SIL 开放字体许可 1.1](fonts/Figtree-OFL.txt)。
 - **品牌权利**单独保留。MIT 协议不授予 Swash 或 Aswaveby 名称和标志的商标权。

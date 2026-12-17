@@ -14,7 +14,6 @@
   --surface-hover: #DBF0FF;
   --ink: #05206C;
   --muted: #5D6B79;
-  --ghost: #5D6B79;
   --line: #E0E7EE;
   --line-strong: #B9C8D8;
   --brand: #0067CE;
@@ -49,7 +48,6 @@ body.dark {
   --surface-hover: #16336B;
   --ink: #F8FAFD;
   --muted: #CDD5DF;
-  --ghost: #9AABC6;
   --line: #213C6E;
   --line-strong: #3C5888;
   --brand: #50A8FC;
@@ -128,7 +126,7 @@ body {
   color-scheme: light;
 }
 
-button, textarea {
+button, textarea, input {
   font: inherit;
   color: inherit;
 }
@@ -264,7 +262,7 @@ button:disabled {
 }
 
 .topbar-inner, .brand, .heading, .editor-tools, .editor-footer, #exampleFooter,
-.completion, .issue-actions, .allowance {
+.issue-actions, .allowance {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -281,6 +279,19 @@ button:disabled {
   font-weight: 600;
   font-size: 1.375rem;
   letter-spacing: -.02em;
+}
+
+.brand-by {
+  color: var(--muted);
+  font-size: .875rem;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.brand-by:hover {
+  color: var(--link);
+  text-decoration: underline;
+  text-underline-offset: 4px;
 }
 
 .beta {
@@ -359,6 +370,20 @@ main {
   margin-bottom: 16px;
 }
 
+.title-wrap {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  align-items: center;
+}
+
+.heading-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
 h1 {
   white-space: nowrap;
   overflow: hidden;
@@ -367,6 +392,45 @@ h1 {
   font-weight: 600;
   line-height: 1.3;
   letter-spacing: -.015em;
+}
+
+#documentType.editable {
+  cursor: text;
+  border-radius: 8px;
+  padding: 2px 6px;
+  margin: -2px -6px;
+  transition: var(--transition);
+}
+
+#documentType.editable:hover {
+  background: var(--surface-hover);
+}
+
+#titleInput {
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  padding: 4px 10px;
+  border: 1px solid var(--brand);
+  border-radius: var(--radius-control);
+  background: var(--card);
+  font-size: 1.5rem;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -.015em;
+}
+
+#toolbarNewEssay {
+  min-height: 36px;
+  padding-inline: 12px;
+  white-space: nowrap;
+}
+
+.workspace-intro {
+  margin: -8px 0 14px;
+  color: var(--muted);
+  font-size: .875rem;
+  line-height: 1.5;
 }
 
 #saveStatus {
@@ -401,24 +465,25 @@ h1 {
 
 #preferences {
   gap: 4px 24px;
-  margin: -8px 0 12px;
+  margin: 0 0 12px;
   color: var(--muted);
 }
 
 #preferences select {
-  border: 1px solid transparent;
+  border: 1px solid var(--line-strong);
   border-radius: var(--radius-control);
-  padding: 0 4px;
+  padding: 0 10px;
   height: 36px;
   color: var(--ink);
-  background: var(--bg);
+  background: var(--card);
   font: inherit;
   font-weight: 600;
   cursor: pointer;
+  transition: var(--transition);
 }
 
 #preferences select:hover {
-  border-color: var(--line-strong);
+  border-color: var(--brand);
 }
 
 .backup-actions {
@@ -485,7 +550,6 @@ dialog h3 + p {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   word-break: break-word;
-  scrollbar-gutter: stable;
 }
 
 #editor {
@@ -493,6 +557,7 @@ dialog h3 + p {
   resize: none;
   background: transparent;
   overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 
 #editor:focus-visible {
@@ -501,14 +566,13 @@ dialog h3 + p {
 
 #editorMirror {
   position: absolute;
-  inset: 0;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
   color: transparent;
   overflow: hidden;
   pointer-events: none;
-}
-
-#ghostText {
-  color: var(--ghost);
 }
 
 .review-mark.suggestion {
@@ -521,31 +585,31 @@ dialog h3 + p {
   background: var(--error-bg);
 }
 
-.completion {
-  min-height: 48px;
-  padding: 0 16px 8px 24px;
+.review-mark.active {
+  border-radius: 3px;
+  box-shadow: 0 0 0 2px var(--brand);
+}
+
+#blankStarter {
+  display: flex;
+  align-items: center;
   justify-content: space-between;
-  color: var(--muted);
-  font-size: .8125rem;
-}
-
-kbd {
-  padding: 1px 6px;
-  border: 1px solid var(--line-strong);
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-top: 12px;
+  padding: 12px 16px;
+  border: 1px dashed var(--line-strong);
   border-radius: var(--radius-control);
-  font: inherit;
-  font-weight: 600;
+  background: var(--surface);
+  color: var(--muted);
 }
 
-kbd + kbd {
-  margin-left: 8px;
-}
-
-#suggestionBar {
+#blankStarter button {
   color: var(--link);
-  background: var(--subtle);
-  max-width: 100%;
-  overflow-wrap: anywhere;
+}
+
+#reviewReady {
+  display: none;
 }
 
 .editor-footer, #exampleFooter {
@@ -630,6 +694,31 @@ h2 {
   color: var(--link);
 }
 
+#reviewDraft.pending {
+  color: var(--link);
+  border-color: var(--brand);
+}
+
+#reviewDraft.pending svg {
+  display: none;
+}
+
+#reviewDraft.pending::before, #reviewStatus.pending::before {
+  content: '';
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+}
+
+#reviewStatus.pending::before {
+  vertical-align: -2px;
+  margin-right: 8px;
+}
+
 #exampleNext, #essayPages {
   display: flex;
   gap: 8px;
@@ -659,10 +748,27 @@ h2 {
   #reviewStatus.accepted, .bookmark:focus[aria-pressed="true"] {
     animation: acknowledge 400ms ease-out;
   }
+
+  #reviewDraft.pending::before, #reviewStatus.pending::before {
+    animation: spin 750ms linear infinite;
+  }
+
+  .review-mark.pulse {
+    animation: locate-pulse 900ms ease-out;
+  }
 }
 
 @keyframes acknowledge {
   from { color: var(--success); background: var(--success-bg); }
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes locate-pulse {
+  0% { box-shadow: 0 0 0 5px var(--focus); }
+  100% { box-shadow: 0 0 0 2px var(--brand); }
 }
 
 #reviewTools:not(:has(button:not([hidden]))) {
@@ -704,6 +810,23 @@ h3 {
   display: grid;
   gap: 8px;
   overflow-wrap: anywhere;
+}
+
+.review-issue.locatable {
+  cursor: pointer;
+  margin-inline: -8px;
+  padding-inline: 8px;
+  border-radius: var(--radius-control);
+  transition: var(--transition);
+}
+
+.review-issue.locatable:hover {
+  background: var(--subtle);
+}
+
+.review-issue.active {
+  background: var(--subtle);
+  box-shadow: inset 3px 0 0 var(--brand);
 }
 
 .review-issue.suggestion h3 {
@@ -926,6 +1049,34 @@ dialog p, .essay-row span {
     display: inline-flex;
   }
 
+  #reviewReady {
+    position: sticky;
+    bottom: 12px;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    margin-top: 12px;
+    padding: 10px 14px;
+    border: 1px solid var(--brand);
+    border-radius: var(--radius-control);
+    background: var(--card);
+    color: var(--ink);
+    box-shadow: var(--shadow-float);
+  }
+
+  #reviewReady.error {
+    border-color: var(--error);
+    background: var(--error-bg);
+    color: var(--error);
+  }
+
+  #reviewReady button {
+    color: var(--link);
+  }
+
   .versions {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -983,6 +1134,30 @@ dialog p, .essay-row span {
 
   .workspace > .heading {
     flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .title-wrap {
+    flex: 1 1 100%;
+  }
+
+  .heading-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  #titleInput {
+    font-size: 1.25rem;
+    min-height: 44px;
+  }
+
+  #toolbarNewEssay {
+    min-height: 44px;
+  }
+
+  .workspace-intro {
+    margin: -4px 0 10px;
+    font-size: .8125rem;
   }
 
   #preferences label {
@@ -1008,18 +1183,18 @@ dialog p, .essay-row span {
   }
 
   #preferences {
-    gap: 4px 12px;
-    margin: -4px 0 8px;
+    gap: 6px 12px;
+    margin: 0 0 10px;
     font-size: .8125rem;
   }
 
   #preferences label {
-    gap: 2px;
+    gap: 6px;
   }
 
   #preferences select {
     height: 44px;
-    padding: 0;
+    padding: 0 8px;
   }
 
   #copyDraft svg {
@@ -1099,15 +1274,6 @@ dialog p, .essay-row span {
     font-size: 1.0625rem;
   }
 
-  .completion {
-    min-height: 44px;
-    padding: 0 16px 4px;
-  }
-
-  .completion:has(#suggestionBar:not([hidden])) #shortcuts {
-    display: none;
-  }
-
   .editor-footer, #exampleFooter {
     margin-top: 16px;
     gap: 8px;
@@ -1135,6 +1301,10 @@ dialog p, .essay-row span {
 
   #languageButton svg, #reviewDraft svg {
     display: none;
+  }
+
+  .brand-by {
+    font-size: .75rem;
   }
 
   .editor-tools, #saveStatus {

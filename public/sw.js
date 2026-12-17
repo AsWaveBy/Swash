@@ -1,17 +1,17 @@
 const home = self.registration.scope;
 const prefix = `swash-shell-${home}-`;
 // Bump this version whenever a shell file changes. Existing tabs keep their complete version.
-const revision = '1.4.3';
+const revision = '1.4.4';
 const version = prefix + revision;
 const revised = new Set([
-  'app.js', 'styles.css', 'i18n.js', 'en.js', 'essay.js', 'prompts.js', 'challenge.js', 'documents.js', 'export.js'
+  'app.js', 'styles.css', 'i18n.js', 'zh.js', 'actions.js', 'essay.js', 'prompts.js', 'challenge.js', 'documents.js', 'export.js'
 ]);
 const shell = new Set([
   '', 'styles.css', 'practice.css', 'logo.svg', 'fonts/figtree-latin-wght-normal.woff2',
   'manifest.webmanifest', 'icon-192.png', 'icon-512.png',
-  'app.js', 'actions.js', 'completion.js', 'essay.js', 'library.js', 'limits.js',
+  'app.js', 'actions.js', 'essay.js', 'library.js', 'limits.js',
   'backup.js', 'practice.js', 'export.js', 'scenes.js', 'schedule.js', 'ui.js', 'diff.js',
-  'documents.js', 'example.js', 'trial.js', 'challenge.js', 'prompts.js', 'prompts.css', 'i18n.js', 'en.js',
+  'documents.js', 'example.js', 'trial.js', 'challenge.js', 'prompts.js', 'prompts.css', 'i18n.js', 'zh.js',
   'notebook.js', 'categories.js', 'report.js', 'feedback.js', 'feedback.css'
 ].map(path => new URL(path, home).href));
 
