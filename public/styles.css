@@ -767,10 +767,13 @@ footer {
   border-top: 1px solid var(--line);
 }
 
-footer a {
+footer span, footer a {
   color: var(--muted);
-  text-underline-offset: 4px;
   padding: 12px 8px;
+}
+
+footer a {
+  text-underline-offset: 4px;
 }
 
 footer a:hover {

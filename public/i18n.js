@@ -45,7 +45,7 @@ async function setInterface(language) {
   if (language === 'en') {
     let timer;
     try {
-      const resource = import(retry ? './en.js?v=1.4&retry=' + Date.now() : './en.js');
+      const resource = import('./en.js?v=1.4.3' + (retry ? '&retry=' + Date.now() : ''));
       const timeout = new Promise((_, reject) => { timer = setTimeout(reject, 12000); });
       english = (await Promise.race([resource, timeout])).default;
     } catch {
@@ -63,7 +63,7 @@ async function setInterface(language) {
       node.textContent = english?.[node.dataset.copy] ?? original.get(node);
     }
   }
-  for (const link of document.querySelectorAll('footer a')) {
+  for (const link of document.querySelectorAll('footer a[data-path]')) {
     link.href = 'https://aswaveby.com/' + t('zh/', '') + link.dataset.path;
   }
   document.title = t('Swash · 英语写作教练', 'Swash · English writing coach');

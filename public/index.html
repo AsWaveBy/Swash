@@ -3,9 +3,16 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="用 Swash 练习英语写作。粘贴英文短文，选择中文或英文讲解，逐条决定怎么改。免费公测，无需注册。" />
+    <meta name="description" content="Practice writing in English with Swash. Get explanations in English or Chinese and choose which edits to make. Free public beta operated by ASWAVEBY LLC — no sign-up." />
+    <link rel="canonical" href="https://swash.aswaveby.com/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Aswaveby" />
+    <meta property="og:title" content="Swash · English writing coach · Aswaveby" />
+    <meta property="og:description" content="Paste an English draft, read the reason for each suggested edit in English or Chinese, and decide what to change. Free public beta by ASWAVEBY LLC." />
+    <meta property="og:url" content="https://swash.aswaveby.com/" />
+    <meta property="og:image" content="https://aswaveby.com/assets/swash/share-en.png" />
     <meta name="theme-color" content="#0067CE" />
-    <title>Swash</title>
+    <title>Swash · English writing coach · Aswaveby</title>
     <script>
       // Resolve the language before painting any editor text, including on slow connections.
       {
@@ -30,13 +37,13 @@
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="apple-touch-icon" href="icon-192.png" />
     <!-- An installed worker can serve its old assets on the first visit to a new deep link. -->
-    <link rel="preload" as="style" href="styles.css?v=1.4.2" />
-    <noscript><link rel="stylesheet" href="styles.css?v=1.4.2" /></noscript>
+    <link rel="preload" as="style" href="styles.css?v=1.4.3" />
+    <noscript><link rel="stylesheet" href="styles.css?v=1.4.3" /></noscript>
     <script type="importmap">
       {
         "imports": {
-          "./i18n.js": "./i18n.js?v=1.4.2",
-          "./essay.js?v=1.4": "./essay.js?v=1.4.2"
+          "./i18n.js": "./i18n.js?v=1.4.3",
+          "./essay.js?v=1.4": "./essay.js?v=1.4.3"
         }
       }
     </script>
@@ -81,7 +88,7 @@
         document.head.append(link);
       });
       try {
-        await Promise.all([styles, import('./app.js?v=1.4.2')]);
+        await Promise.all([styles, import('./app.js?v=1.4.3')]);
         clearTimeout(timeout);
         panel.remove();
         document.documentElement.classList.remove('starting');
@@ -171,7 +178,7 @@
             <button id="quotaCards" type="button" class="secondary" aria-haspopup="dialog"></button>
             <button id="quotaExport" type="button" class="secondary" aria-haspopup="dialog"></button>
           </div>
-          <p id="privacy"><span data-copy="privacy">点击批改才会把这篇全文、写作场景、水平和讲解语言，经我们运营的转发服务交给 OpenAI 处理。请勿提交敏感信息。</span><br /><span data-copy="storage">作文、反馈和错题保存在此浏览器，共用设备的人也可能看到。可在「我的作文」中备份或清除。</span></p>
+          <p id="privacy"><span data-copy="privacy">点击批改才会把这篇全文、写作场景、水平和讲解语言，经 ASWAVEBY LLC 运营的后端服务交给 OpenAI 处理。请勿提交敏感信息。</span><br /><span data-copy="storage">作文、反馈和错题保存在此浏览器，共用设备的人也可能看到。可在「我的作文」中备份或清除。</span></p>
         </div>
         <div id="exampleFooter" hidden>
           <p data-copy="sampleNote">这是本地示例，不发送正文，不占用额度。改动不会写入你的草稿。</p>
@@ -209,10 +216,12 @@
       </aside>
     </main>
     <footer>
+      <span>© 2026 ASWAVEBY LLC</span>
       <a href="https://aswaveby.com/zh/" data-path="" data-copy="site">Aswaveby 官网</a>
       <a href="https://aswaveby.com/zh/privacy/" data-path="privacy/" data-copy="policy">隐私说明</a>
       <a href="https://aswaveby.com/zh/terms/" data-path="terms/" data-copy="terms">使用条款</a>
       <a href="https://aswaveby.com/zh/contact/" data-path="contact/" data-copy="contact">联系</a>
+      <a href="https://github.com/AsWaveBy/Swash">GitHub</a>
     </footer>
 
     <dialog id="library" aria-labelledby="libraryTitle">

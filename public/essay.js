@@ -1,7 +1,7 @@
 import { MAX_ISSUES } from './limits.js';
 import { validPreferences } from './scenes.js';
 import { t } from './i18n.js';
-import { localizedTitle } from './prompts.js?v=1.4.2';
+import { localizedTitle } from './prompts.js?v=1.4.3';
 
 export function newEssay(text = '') {
   return {

@@ -1,5 +1,5 @@
 import { handledLabel, t } from './i18n.js';
-import { localizedTitle } from './prompts.js?v=1.4.2';
+import { localizedTitle } from './prompts.js?v=1.4.3';
 
 function download(title, extension, type, data) {
   const name = Array.from(title || t('作文', 'Essay')).slice(0, 48).join('').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_');
