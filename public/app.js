@@ -2,7 +2,7 @@ import {
   MAX_BYTES, MAX_ISSUES, MAX_WORDS, PAID_BYTES, PAID_SINGLE, PAID_WORDS, creditsFor, inputError, wordCount
 } from './limits.js';
 import { newEssay, newLibrary, essayTitle } from './essay.js?v=1.4';
-import { openLibrary } from './library.js?v=1.4.9';
+import { openLibrary } from './library.js?v=1.4.10';
 import { receiveReview, editText, decide, undo, canUndo, canReopen, reopen } from './actions.js?v=1.4';
 import { levels, scenes } from './scenes.js';
 import { cardStatus } from './schedule.js';
@@ -92,7 +92,7 @@ function loadStyle(name) {
   if (!styles.has(name)) {
     const link = document.createElement('link');
     link.rel = 'stylesheet';
-    link.href = name + (name === 'account' ? '.css?v=1.4.9' : '.css?v=1.4');
+    link.href = name + (name === 'account' ? '.css?v=1.4.10' : '.css?v=1.4');
     styles.set(name, new Promise((resolve, reject) => {
       link.onload = () => resolve();
       link.onerror = () => {
@@ -110,7 +110,7 @@ function load(name) {
   if (!modules.get(name)) {
     // Retry a failed request with a fresh URL, then reuse the successful module.
     const retry = modules.has(name) ? '&retry=' + Date.now() : '';
-    const version = ['challenge', 'documents', 'export', 'backup', 'account', 'sync'].includes(name) ? '1.4.9' : '1.4';
+    const version = ['challenge', 'documents', 'export', 'backup', 'account', 'sync'].includes(name) ? '1.4.10' : '1.4';
     modules.set(name, import('./' + name + '.js?v=' + version + retry).catch(error => {
       modules.set(name, null);
       throw error;

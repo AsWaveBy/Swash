@@ -52,7 +52,7 @@ async function setInterface(language) {
   if (language === 'zh') {
     let timer;
     try {
-      const resource = import('./zh.js?v=1.4.9' + (retry ? '&retry=' + Date.now() : ''));
+      const resource = import('./zh.js?v=1.4.10' + (retry ? '&retry=' + Date.now() : ''));
       const timeout = new Promise((_, reject) => { timer = setTimeout(reject, 12000); });
       chinese = (await Promise.race([resource, timeout])).default;
     } catch {

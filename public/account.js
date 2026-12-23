@@ -102,6 +102,13 @@ export function openAccount(account, onChange, getSync = () => null) {
 
   function askEmail(value = '') {
     const { label, input } = field(t('邮箱', 'Email'), 'email', { autocomplete: 'email', maxLength: 254, value });
+    const note = element('p', t('账号会保存你的邮箱、批改次数和使用记录。作文默认只在这个浏览器里。',
+      'Your account keeps your email address, review credits and usage records. Your essays stay in this browser by default. '), 'note');
+    const policy = element('a', t('隐私政策', 'Privacy Policy'));
+    policy.href = t('https://aswaveby.com/zh/privacy/#account', 'https://aswaveby.com/privacy/#account');
+    policy.target = '_blank';
+    policy.rel = 'noopener';
+    note.append(policy);
     show(t('登录 Swash', 'Sign in to Swash'),
       element('p', t('不用密码。我们会发一个 6 位验证码到你的邮箱，第一次登录会自动创建账号。',
         'No password. We’ll email you a 6-digit code. Your first sign-in creates the account.')),
@@ -109,8 +116,7 @@ export function openAccount(account, onChange, getSync = () => null) {
         const email = input.value.trim();
         if (await request('code', { email, language: t('zh', 'en') })) askCode(email);
       }, label, submitButton(t('发送验证码', 'Send code'))),
-      element('p', t('账号只保存你的邮箱和批改次数。作文仍然只在这个浏览器里。',
-        'Your account holds your email address and review credits. Your essays stay in this browser.'), 'note'));
+      note);
     input.focus();
   }
 

@@ -1,6 +1,6 @@
 // Merging essays between devices. Pure functions, no network and no storage.
 // A bundle is one essay with its review and saved suggestions: the unit that is synced.
-import { snapshot } from './backup.js?v=1.4.9';
+import { snapshot } from './backup.js?v=1.4.10';
 import { essayTitle } from './essay.js?v=1.4';
 import { t } from './i18n.js';
 
