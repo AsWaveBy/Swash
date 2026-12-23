@@ -1,7 +1,12 @@
-import { MAX_ISSUES } from './limits.js';
 import { validPreferences } from './scenes.js';
 import { t } from './i18n.js';
-import { localizedTitle } from './prompts.js?v=1.4.5';
+import { localizedTitle } from './prompts.js?v=1.4.6';
+
+// What a saved review may hold, not what one free review returns (MAX_ISSUES). Longer reviews and
+// notes on structure arrive later. A page that cannot read them would lock the whole library, so
+// every page learns to read them first.
+const STORED_ISSUES = 40;
+const STORED_NOTES = 6;
 
 export function newEssay(text = '') {
   return {
@@ -38,14 +43,20 @@ export function matchesQuote(text, issue) {
 }
 
 export function validIssues(text, issues) {
-  return Array.isArray(issues) && issues.length <= MAX_ISSUES && issues.every((issue, i) =>
+  return Array.isArray(issues) && issues.length <= STORED_ISSUES && issues.every((issue, i) =>
     validFeedback(issue) && matchesQuote(text, issue) && (!i || issues[i - 1].end <= issue.start));
+}
+
+// Optional notes on the whole draft, such as { area: 'structure', message }.
+function validOverview(overview) {
+  return overview === undefined || (Array.isArray(overview) && overview.length <= STORED_NOTES
+    && overview.every(note => nonempty(note?.area) && note.area.length <= 40 && nonempty(note.message) && note.message.length <= 1000));
 }
 
 function validReview({ text, review, version }) {
   if (review === null) return true;
   if (!nonempty(review?.id) || typeof review.original !== 'string' || typeof review.readOnly !== 'boolean'
-      || !Array.isArray(review.issues) || review.issues.length > MAX_ISSUES) return false;
+      || !Array.isArray(review.issues) || review.issues.length > STORED_ISSUES || !validOverview(review.overview)) return false;
   // Even after an edit, the original must explain every stored suggestion.
   const original = review.issues.map(issue => ({
     ...issue, start: issue?.sourceStart, end: issue?.sourceStart + issue?.quote?.length

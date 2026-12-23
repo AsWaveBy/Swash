@@ -17,8 +17,9 @@ function snapshot(state, importing = false) {
   data.essays = data.essays.map(item => {
     const doc = pick(item, ['id', 'title', 'text', 'version', 'updatedAt', 'review', 'note', 'scene', 'level']);
     if (doc.review !== null) {
-      const review = pick(doc.review, ['id', 'original', 'readOnly', 'issues']);
+      const review = pick(doc.review, ['id', 'original', 'readOnly', 'issues', 'overview']);
       review.issues = review.issues.map(issue => pick(issue, [...feedback, 'start', 'end', 'handled']));
+      if (review.overview !== undefined) review.overview = review.overview.map(note => pick(note, ['area', 'message']));
       doc.review = review;
     }
     return doc;

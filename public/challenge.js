@@ -1,5 +1,5 @@
 import { levelLabel, t } from './i18n.js';
-import { prompts } from './prompts.js?v=1.4.5';
+import { prompts } from './prompts.js?v=1.4.6';
 import { button, element } from './ui.js';
 
 const lengths = { beginner: '40–60', intermediate: '80–120', advanced: '150–200' };
