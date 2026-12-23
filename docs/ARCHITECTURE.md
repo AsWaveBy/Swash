@@ -47,6 +47,7 @@
 ## 付款（内部测试，沙盒）
 
 - 只接 Paddle 沙盒。`paddle.js` 写死沙盒地址，正式环境的 key 和 token 一律当作没有配置。切换到正式环境需要改代码，不能只改变量。
+- 测试跑在单独的 Worker `swash-sandbox` 上，配置是 `wrangler.sandbox.jsonc`，数据库和密钥都是独立的，测试订单不会进真实账号。它的批改用 Workers AI，免费批改每天最多 20 次。沙盒通知不要指向线上服务。
 - 入口要同时满足：`CHECKOUT` 为 `testers`、邮箱在 `ACCOUNT_TESTERS` 里、下列设置齐全。`PADDLE_API_KEY`、`PADDLE_WEBHOOK_SECRET` 是加密变量，`PADDLE_CLIENT_TOKEN`、`PADDLE_PRICE_PRO`、`PADDLE_PRICE_PACK` 是普通变量。其他人看不到入口，页面也不加载结账脚本。`#buy-pro` 和 `#buy-pack` 会先要求登录。
 - `billing.js` 处理 `/api/billing/*`。订单由服务端创建，页面改不了价格和归属。每个账号每种商品最多一个未付订单，两个标签页不会付两次。`/order` 只读数据库，页面据此显示「正在确认」或「已到账」。`/portal` 跳到对方的客户门户，取消、换卡和收据都在那里，关闭购买后仍可用。
 - `/webhook` 用收到的原始字节验签，时间差超过 60 秒拒绝。全部写入成功才回 200，否则等对方重发。处理的七种事件见 `ledger.js` 的 `EVENTS`。
