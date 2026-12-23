@@ -1,0 +1,72 @@
+#account {
+  width: min(440px, 100% - 32px);
+}
+
+#account .heading {
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+#account form {
+  display: grid;
+  gap: 16px;
+  margin-block: 20px;
+}
+
+#account label {
+  display: grid;
+  gap: 8px;
+  font-weight: 600;
+}
+
+#account input {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control);
+  color: inherit;
+  background: var(--card);
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 400;
+}
+
+#account input[autocomplete="one-time-code"] {
+  font-size: 1.5rem;
+  letter-spacing: .3em;
+  font-variant-numeric: tabular-nums;
+}
+
+#account .note {
+  font-size: .875rem;
+}
+
+#account .account-email {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+#account .account-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block: 16px;
+}
+
+#account form .account-actions,
+#account div > .account-actions:last-child {
+  margin-bottom: 0;
+}
+
+#account form .account-actions {
+  margin-top: 0;
+}
+
+#account .account-email + p {
+  margin-top: 8px;
+}
+
+#account > [role="status"]:not(:empty) {
+  margin-top: 12px;
+}

@@ -14,11 +14,17 @@
   "ai": {
     "binding": "AI"
   },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "swash", "database_id": "cf4acb8f-8471-4019-b42c-2e06b68fd73c", "migrations_dir": "migrations" }
+  ],
+  "send_email": [
+    { "name": "EMAIL", "allowed_sender_addresses": ["login@swash.aswaveby.com"] }
+  ],
   "durable_objects": {
     "bindings": [{ "name": "QUOTA", "class_name": "ReviewQuota" }]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ReviewQuota"] }],
-  // Keep REVIEW_PROVIDER, REVIEW_MODEL and REVIEW_REASONING as set in the dashboard. Never list them below.
+  // Keep REVIEW_PROVIDER, REVIEW_MODEL, REVIEW_REASONING and ACCOUNTS as set in the dashboard. Never list them below.
   "keep_vars": true,
   "vars": {
     "REVIEW_ENABLED": "false",

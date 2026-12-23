@@ -1,7 +1,11 @@
+import { accountApi } from './account.js';
+import { json, network, readJson } from './http.js';
 import { DAILY_CALLS, MAX_BYTES, inputError } from './public/limits.js';
 import { validPreferences } from './public/scenes.js';
 import { reviewProvider } from './providers.js';
 import { review } from './review.js';
+
+export { network };
 
 const DAY = 86400000;
 const COOKIE = '__Host-swash';
@@ -12,53 +16,19 @@ const MINUTE_CALLS = 60;
 const BODY_LIMIT = MAX_BYTES * 2 + 128;
 const nextDay = now => (Math.floor(now / DAY) + 1) * DAY;
 
-function json(data, status = 200) {
-  return Response.json(data, { status, headers: { 'cache-control': 'no-store' } });
-}
-
 async function readDraft(request) {
-  if (request.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json'
-      || !request.body || request.headers.has('content-encoding')) return { code: 'invalid' };
-  if (Number(request.headers.get('content-length')) > BODY_LIMIT) return { code: 'too_large' };
-  const reader = request.body.getReader();
-  const bytes = new Uint8Array(BODY_LIMIT);
-  let length = 0;
-  try {
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      if (length + value.length > BODY_LIMIT) {
-        await reader.cancel();
-        return { code: 'too_large' };
-      }
-      bytes.set(value, length);
-      length += value.length;
-    }
-    const data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, length)));
-    if (!data || typeof data.text !== 'string' || !validPreferences(data)
-      || (data.explanation !== undefined && !['zh', 'en'].includes(data.explanation))
-      || Object.keys(data).some(key => !['text', 'scene', 'level', 'explanation'].includes(key))) return { code: 'invalid' };
-    return { ...data, code: inputError(data.text) };
-  } catch {
-    return { code: 'invalid' };
-  }
+  const { data, code } = await readJson(request, BODY_LIMIT);
+  if (code) return { code };
+  if (typeof data.text !== 'string' || !validPreferences(data)
+    || (data.explanation !== undefined && !['zh', 'en'].includes(data.explanation))
+    || Object.keys(data).some(key => !['text', 'scene', 'level', 'explanation'].includes(key))) return { code: 'invalid' };
+  return { ...data, code: inputError(data.text) };
 }
 
 // An internal safety stop for our own costs, not an allowance shown to visitors.
 function dailyCeiling(env) {
   const value = Number(env.DAILY_CALL_CEILING ?? 1000);
   return Number.isInteger(value) && value > 0 && value <= 2000 ? value : 1000;
-}
-
-// One home or phone usually holds a whole IPv6 /64, so count it as one network.
-export function network(ip) {
-  if (!ip?.includes(':')) return ip || 'unknown';
-  const [head, tail = ''] = ip.toLowerCase().split('::');
-  const left = head ? head.split(':') : [];
-  const right = tail ? tail.split(':') : [];
-  const groups = ip.includes('::')
-    ? [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right] : left;
-  return groups.slice(0, 4).map(group => group.replace(/^0+(?=.)/, '')).join(':');
 }
 
 function snapshot(day, id, ceiling) {
@@ -224,6 +194,7 @@ export default {
     const url = new URL(request.url);
     if (url.pathname !== '/api' && !url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
     try {
+      if (/^\/api\/account(?:\/|$)/.test(url.pathname)) return await accountApi(request, env, url);
       return await api(request, env, url);
     } catch {
       return json({ code: 'unavailable' }, 503);

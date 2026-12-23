@@ -1,7 +1,7 @@
 const home = self.registration.scope;
 const prefix = `swash-shell-${home}-`;
 // Bump this version whenever a shell file changes. Existing tabs keep their complete version.
-const revision = '1.4.6';
+const revision = '1.4.7';
 const version = prefix + revision;
 const revised = new Set([
   'app.js', 'styles.css', 'i18n.js', 'zh.js', 'actions.js', 'essay.js', 'prompts.js', 'challenge.js', 'documents.js', 'export.js', 'backup.js'
@@ -12,7 +12,7 @@ const shell = new Set([
   'app.js', 'actions.js', 'essay.js', 'library.js', 'limits.js',
   'backup.js', 'practice.js', 'export.js', 'scenes.js', 'schedule.js', 'ui.js', 'diff.js',
   'documents.js', 'example.js', 'trial.js', 'challenge.js', 'prompts.js', 'prompts.css', 'i18n.js', 'zh.js',
-  'notebook.js', 'categories.js', 'report.js', 'feedback.js', 'feedback.css'
+  'notebook.js', 'categories.js', 'report.js', 'feedback.js', 'feedback.css', 'account.js', 'account.css'
 ].map(path => new URL(path, home).href));
 
 self.addEventListener('install', event => {

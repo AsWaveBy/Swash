@@ -92,7 +92,7 @@ function load(name) {
   if (!modules.get(name)) {
     // Retry a failed request with a fresh URL, then reuse the successful module.
     const retry = modules.has(name) ? '&retry=' + Date.now() : '';
-    const version = ['challenge', 'documents', 'export', 'backup'].includes(name) ? '1.4.6' : '1.4';
+    const version = ['challenge', 'documents', 'export', 'backup'].includes(name) ? '1.4.7' : '1.4';
     modules.set(name, import('./' + name + '.js?v=' + version + retry).catch(error => {
       modules.set(name, null);
       throw error;
@@ -827,6 +827,24 @@ $('#openReport').addEventListener('click', () => openFeature('report', ({ openRe
   openReport({ state, onPractice: openCards, onExample: () => openExample() });
 }, 'practice'));
 
+// Sign-in stays out of sight until it opens to everyone. "#login" shows it to invited testers.
+let account = { open: false, email: null };
+const invited = location.hash === '#login';
+
+function renderAccount() {
+  const toggle = $('#accountButton');
+  const label = account.email ? t('账号', 'Account') : t('登录', 'Sign in');
+  toggle.hidden = !(account.open || account.email || invited);
+  toggle.querySelector('span').textContent = label;
+  toggle.title = account.email ?? label;
+}
+
+const openAccount = () => openFeature('account', feature => feature.openAccount(account.email, email => {
+  account = { ...account, email };
+  renderAccount();
+}), 'account');
+$('#accountButton').addEventListener('click', openAccount);
+
 for (const close of document.querySelectorAll('[data-close]')) {
   close.addEventListener('click', () => close.closest('dialog').close());
 }
@@ -1131,6 +1149,7 @@ function renderLanguage() {
   refreshTrial?.($('#returnDraft').textContent);
   updateCount();
   renderQuota();
+  renderAccount();
 }
 
 $('#languageButton').addEventListener('click', async event => {
@@ -1166,6 +1185,11 @@ editor.disabled = false;
 $('#languageButton').disabled = false;
 renderQuota();
 refreshStatus();
+fetch('/api/account', { cache: 'no-store', signal: AbortSignal.timeout(12000) }).then(async response => {
+  if (!response.ok) return;
+  account = await response.json();
+  renderAccount();
+}).catch(() => { /* Writing never depends on an account. */ }).finally(() => { if (invited) openAccount(); });
 
 if ('serviceWorker' in navigator && window.isSecureContext) {
   navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
