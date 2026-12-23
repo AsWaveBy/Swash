@@ -6,6 +6,9 @@ import { review } from './review.js';
 const DAY = 86400000;
 const COOKIE = '__Host-swash';
 const HEADER = 'x-swash-browser';
+const IP_HEADER = 'x-swash-ip';
+const IP_CALLS = 30;
+const MINUTE_CALLS = 60;
 const BODY_LIMIT = MAX_BYTES * 2 + 128;
 const nextDay = now => (Math.floor(now / DAY) + 1) * DAY;
 
@@ -41,22 +44,42 @@ async function readDraft(request) {
   }
 }
 
-function snapshot(day, id) {
+// An internal safety stop for our own costs, not an allowance shown to visitors.
+function dailyCeiling(env) {
+  const value = Number(env.DAILY_CALL_CEILING ?? 1000);
+  return Number.isInteger(value) && value > 0 && value <= 2000 ? value : 1000;
+}
+
+// One home or phone usually holds a whole IPv6 /64, so count it as one network.
+export function network(ip) {
+  if (!ip?.includes(':')) return ip || 'unknown';
+  const [head, tail = ''] = ip.toLowerCase().split('::');
+  const left = head ? head.split(':') : [];
+  const right = tail ? tail.split(':') : [];
+  const groups = ip.includes('::')
+    ? [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right] : left;
+  return groups.slice(0, 4).map(group => group.replace(/^0+(?=.)/, '')).join(':');
+}
+
+function snapshot(day, id, ceiling) {
   return {
     enabled: day.stop !== 'paused',
     remaining: day.browsers[id]?.success ? 0 : 1,
-    siteRemaining: day.stop || day.budgetReset ? 0 : DAILY_CALLS - day.calls,
+    // Clients up to 1.4.4 reject anything above DAILY_CALLS, so never report more.
+    siteRemaining: day.stop || day.budgetReset ? 0 : Math.max(0, Math.min(DAILY_CALLS, ceiling - day.calls)),
     ...(day.budgetReset && { budgetResetAt: new Date(day.budgetReset).toISOString() }),
     resetAt: new Date(day.reset).toISOString()
   };
 }
 
 // A single SQLite-backed Durable Object serializes admission for the whole site.
-// One bounded record, at most 50 anonymous entries. No text, IPs or results in storage.
+// One bounded record that is deleted after the UTC day. No text, raw IPs or results in storage:
+// networks are counted by a hash salted with a random value that is deleted with the record.
 export class ReviewQuota {
   constructor(ctx, env) {
     this.storage = ctx.storage;
     this.env = env;
+    this.ceiling = dailyCeiling(env);
   }
 
   today(now) {
@@ -65,10 +88,27 @@ export class ReviewQuota {
     // Account for any verified pre-launch probe calls made outside this Worker.
     const probes = this.env.PROBE_DAY === new Date(now).toISOString().slice(0, 10)
       ? Number(this.env.PROBE_CALLS) : 0;
-    const calls = Number.isInteger(probes) && probes >= 0 && probes <= DAILY_CALLS ? probes : DAILY_CALLS;
+    const calls = Number.isInteger(probes) && probes >= 0 && probes <= this.ceiling ? probes : this.ceiling;
     // Carry only the sitewide stop across UTC days, never browser identifiers.
     const budgetReset = day?.budgetReset > now ? day.budgetReset : null;
     return { reset: nextDay(now), calls, browsers: {}, recent: [], budgetReset };
+  }
+
+  snapshot(day, id) {
+    return snapshot(day, id, this.ceiling);
+  }
+
+  async networkKey(ip) {
+    const salt = this.storage.transactionSync(() => {
+      const day = this.today(Date.now());
+      if (!day.salt) {
+        day.salt = crypto.randomUUID();
+        this.storage.kv.put('usage', day);
+      }
+      return day.salt;
+    });
+    const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(salt + network(ip)));
+    return { salt, key: [...new Uint8Array(hash, 0, 12)].map(byte => byte.toString(16).padStart(2, '0')).join('') };
   }
 
   alarm() {
@@ -83,22 +123,27 @@ export class ReviewQuota {
     this.storage.kv.delete('usage');
   }
 
-  reserve(id) {
+  reserve(id, from) {
     return this.storage.transactionSync(() => {
       const now = Date.now();
       const day = this.today(now);
       const browser = day.browsers[id];
-      const reject = (code, status = 429) => ({ response: json({ ...snapshot(day, id), code }, status) });
+      const reject = (code, status = 429) => ({ response: json({ ...this.snapshot(day, id), code }, status) });
       if (day.budgetReset) return reject('budget_limit');
       if (day.stop === 'paused') return reject('paused', 503);
       if (browser?.success) return reject('browser_limit');
-      if (day.stop || day.calls >= DAILY_CALLS) return reject('site_limit');
+      if (day.stop || day.calls >= this.ceiling) return reject('site_limit');
+      const networks = day.networks ?? {};
+      if (networks[from.key] >= IP_CALLS) return reject('ip_limit');
       if (browser?.until > now) return reject('busy', 409);
       day.recent = day.recent.filter(time => time > now - 60000);
-      if (day.recent.length >= 10 || browser?.last > now - 5000) return reject('slow_down');
+      // A salt from yesterday means the day turned over mid-request: ask for a fresh try.
+      if (day.recent.length >= MINUTE_CALLS || browser?.last > now - 5000 || day.salt !== from.salt) return reject('slow_down');
       const token = crypto.randomUUID();
       day.calls++;
       day.recent.push(now);
+      networks[from.key] = (networks[from.key] ?? 0) + 1;
+      day.networks = networks;
       day.browsers[id] = { token, last: now, until: now + 45000 };
       this.storage.kv.put('usage', day);
       return { token, reset: day.reset };
@@ -113,7 +158,7 @@ export class ReviewQuota {
         const started = new Date(ticket.reset - DAY);
         const reset = Date.UTC(started.getUTCFullYear(), started.getUTCMonth() + 1, 1);
         // A late rejection from last month says nothing about this month's budget.
-        if (reset <= now) return json({ ...snapshot(day, id), code: 'unavailable' }, 503);
+        if (reset <= now) return json({ ...this.snapshot(day, id), code: 'unavailable' }, 503);
         day.budgetReset = reset;
       }
       if (day.reset === ticket.reset) {
@@ -124,18 +169,18 @@ export class ReviewQuota {
       }
       if (day.reset === ticket.reset || result.code === 'budget_limit') this.storage.kv.put('usage', day);
       const status = { timeout: 504, paused: 503, site_limit: 429, budget_limit: 429, unavailable: 503, invalid_result: 502 };
-      return json({ ...snapshot(day, id), ...result }, status[result.code] ?? 200);
+      return json({ ...this.snapshot(day, id), ...result }, status[result.code] ?? 200);
     });
   }
 
   async fetch(request) {
     const id = request.headers.get(HEADER);
-    if (request.method === 'GET') return json(snapshot(this.today(Date.now()), id));
+    if (request.method === 'GET') return json(this.snapshot(this.today(Date.now()), id));
     const draft = await request.json();
     const provider = reviewProvider(this.env);
     // A configuration change still taking effect must not stop the site for the rest of the day.
-    if (!provider) return json({ ...snapshot(this.today(Date.now()), id), code: 'paused' }, 503);
-    const ticket = this.reserve(id);
+    if (!provider) return json({ ...this.snapshot(this.today(Date.now()), id), code: 'paused' }, 503);
+    const ticket = this.reserve(id, await this.networkKey(request.headers.get(IP_HEADER)));
     if (ticket.response) return ticket.response;
     await this.storage.setAlarm(ticket.reset);
     await this.storage.sync();
@@ -163,7 +208,9 @@ async function api(request, env, url) {
   const id = cookie ?? crypto.randomUUID();
   const quota = env.QUOTA.getByName('public-beta');
   const response = await quota.fetch('https://quota.internal/', {
-    method: request.method, headers: { [HEADER]: id }, body: status ? undefined : JSON.stringify(draft)
+    method: request.method,
+    headers: { [HEADER]: id, [IP_HEADER]: request.headers.get('cf-connecting-ip') ?? '' },
+    body: status ? undefined : JSON.stringify(draft)
   });
   if (cookie || !response.ok) return response;
   const out = new Response(response.body, response);

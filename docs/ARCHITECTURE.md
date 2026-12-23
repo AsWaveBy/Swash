@@ -10,7 +10,7 @@
 
 ## 批改服务
 
-- `worker.js` 用 Durable Object `ReviewQuota` 计数，只通过 `providers.js` 的 `reviewProvider(env)` 取批改函数。`REVIEW_PROVIDER` 为 `openai-compatible` 时用 `openaiCompatible()`，为 `workers-ai` 时用 `workersAI()`。值缺失、未知或该路径配置不全时返回 null，接口按 `paused` 停用，不换别家。Durable Object 先确认提供方可用再预扣次数。
+- `worker.js` 用 Durable Object `ReviewQuota` 计数，只通过 `providers.js` 的 `reviewProvider(env)` 取批改函数。`REVIEW_PROVIDER` 为 `openai-compatible` 时用 `openaiCompatible()`，为 `workers-ai` 时用 `workersAI()`。值缺失、未知或该路径配置不全时返回 null，接口按 `paused` 停用，不换别家。Durable Object 先确认提供方可用再预扣次数。限额有四层：每个浏览器每天成功 1 篇，同一网络每天提交 30 次（`ip_limit`），全站每分钟 60 次（`slow_down`），全站每天总量保险（`site_limit`，变量 `DAILY_CALL_CEILING`，默认 1000，最多 2000，只防意外超支，不作为用户额度展示）。网络按 IPv4 地址或 IPv6 /64 区分，只存加了当日随机值的 SHA-256 前 96 位，随当日记录删除。`siteRemaining` 最多返回 50，因为 1.4.4 及更早的页面会拒绝更大的值。`test_quota.mjs` 覆盖这些规则。
 - `openaiCompatible()` 调用 OpenAI 兼容的 Responses 接口。地址和 key 来自加密变量 `REVIEW_API_URL`、`REVIEW_API_KEY`，只接受 https，跳转视为失败。模型和推理档来自 `REVIEW_MODEL`、`REVIEW_REASONING`。请求带 `store: false` 和 JSON 模式，系统提示作为 developer 消息放进 input。未完成、拒答或非 JSON 为 `invalid_result`。`relayError()` 只把转发服务自身的额度用尽回复映射为 `site_limit`，其余失败为 `unavailable`。`workersAI()` 经专用 AI Gateway 调用 Workers AI。两条路径共用 `MAX_TOKENS`，推理 token 也计入。
 - `review.js` 按场景、水平和讲解语言组装指令，每次批改只发一次请求，35 秒超时，不自动重试。每条须在原文唯一定位，重叠的丢弃。结果超过 5 条、未标完成或全部无法定位为 `invalid_result`。中文讲解让模型分 `kind`、`rule`、`reason`、`contrast` 字段返回，校验后合并成一条 `message`。改过去式和补冠词必须带中文对照，任一条不合格整次作废。对外和保存的格式始终是每条一个不超过 500 字符的 `message`。失败都不扣浏览器的成功次数。
 - `chatCompletions()` 的 OpenAI、DeepSeek、千问配置只供本地注入验证，不接 Worker。
@@ -18,7 +18,7 @@
 ## 保存与离线
 
 - `essay.js` 校验本机库，`library.js` 在同源锁内检查冲突和写后读回。输入时只替换上一次完整校验后定位到的当前作文，重新校验这篇作文，并核对整串写入结果。其他改动使用整库校验。新增长期字段时同步检查 `backup.js` 的导入白名单和来源校验。
-- `sw.js` 预缓存静态白名单（含 `zh.js`），缓存版本为 `revision`（当前 `1.4.4`）。预缓存不执行按需模块。改过的模块列入 `revised`，只在请求带 `?v=<revision>` 时由缓存提供；未改的模块只认无参数或 `?v=1.4`，回滚后的旧页面不会混用新模块。更新资源时同步调整 `revision`、`revised` 和页面里的版本参数（`index.html` 的 importmap 含 `i18n.js`、`essay.js`、`actions.js`，入口及各模块的 import），并用旧版已安装的浏览器检查首次打开新链接。接口响应、个人记录与 GitHub 演示图片不进缓存。
+- `sw.js` 预缓存静态白名单（含 `zh.js`），缓存版本为 `revision`（当前 `1.4.5`）。预缓存不执行按需模块。改过的模块列入 `revised`，只在请求带 `?v=<revision>` 时由缓存提供；未改的模块只认无参数或 `?v=1.4`，回滚后的旧页面不会混用新模块。更新资源时同步调整 `revision`、`revised` 和页面里的版本参数（`index.html` 的 importmap 含 `i18n.js`、`essay.js`、`actions.js`，入口及各模块的 import），并用旧版已安装的浏览器检查首次打开新链接。接口响应、个人记录与 GitHub 演示图片不进缓存。
 
 ## 快速检查
 

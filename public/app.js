@@ -1,4 +1,4 @@
-import { DAILY_CALLS, MAX_BYTES, MAX_ISSUES, MAX_WORDS, inputError, wordCount } from './limits.js';
+import { MAX_BYTES, MAX_ISSUES, MAX_WORDS, inputError, wordCount } from './limits.js';
 import { newEssay, newLibrary, essayTitle } from './essay.js?v=1.4';
 import { openLibrary } from './library.js?v=1.4';
 import { receiveReview, editText, decide, undo, canUndo, canReopen, reopen } from './actions.js?v=1.4';
@@ -92,7 +92,7 @@ function load(name) {
   if (!modules.get(name)) {
     // Retry a failed request with a fresh URL, then reuse the successful module.
     const retry = modules.has(name) ? '&retry=' + Date.now() : '';
-    const version = ['challenge', 'documents', 'export'].includes(name) ? '1.4.4' : '1.4';
+    const version = ['challenge', 'documents', 'export'].includes(name) ? '1.4.5' : '1.4';
     modules.set(name, import('./' + name + '.js?v=' + version + retry).catch(error => {
       modules.set(name, null);
       throw error;
@@ -891,6 +891,7 @@ const errors = {
   browser_limit: '本浏览器今天的免费批改次数已用完。',
   site_limit: '全站今天的免费批改次数已用完。',
   budget_limit: '全站本月的免费批改额度已用完。',
+  ip_limit: '同一网络今天提交的批改太多，请明天再试。',
   busy: '本浏览器已有一篇作文正在批改，请稍后再试。',
   slow_down: '提交过于频繁，请稍后再试。',
   timeout: '批改超时，请稍后再试。',
@@ -908,6 +909,7 @@ const englishErrors = {
   browser_limit: 'You’ve used today’s free review in this browser.',
   site_limit: 'The site has used all its reviews for today.',
   budget_limit: 'The site has reached its monthly limit.',
+  ip_limit: 'Too many reviews from this network today. Try again tomorrow.',
   busy: 'Another review is in progress. Try again shortly.',
   slow_down: 'Too many requests. Try again shortly.',
   timeout: 'The review timed out. Try again later.',
@@ -930,7 +932,7 @@ function displayNote(note) {
 
 function readQuota(data) {
   if (typeof data?.enabled !== 'boolean' || ![0, 1].includes(data.remaining)
-    || !Number.isInteger(data.siteRemaining) || data.siteRemaining < 0 || data.siteRemaining > DAILY_CALLS
+    || !Number.isInteger(data.siteRemaining) || data.siteRemaining < 0
     || typeof data.resetAt !== 'string' || !Number.isFinite(Date.parse(data.resetAt))) return null;
   const { enabled, remaining, siteRemaining, resetAt, budgetResetAt } = data;
   if (budgetResetAt != null
@@ -1002,11 +1004,7 @@ function renderQuota() {
   if (summary) {
     $('#quota').textContent = summary;
   } else {
-    const browser = document.createElement('span');
-    const site = document.createElement('span');
-    browser.textContent = t(`本浏览器今日剩 ${quota.remaining} / 1 篇`, `Today • ${quota.remaining} of 1 review left`);
-    site.textContent = t(`全站剩 ${quota.siteRemaining} / ${DAILY_CALLS} 次`, `Site • ${quota.siteRemaining} of ${DAILY_CALLS} left`);
-    $('#quota').replaceChildren(browser, site);
+    $('#quota').textContent = t(`今天还可免费批改 ${quota.remaining} 篇`, `${quota.remaining} free review left today`);
   }
   $('#quotaActions').hidden = !personalLimit;
   $('#refreshStatus').hidden = !navigator.onLine || Boolean(allowed) || checking || Boolean(pending);

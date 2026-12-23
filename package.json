@@ -3,6 +3,6 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "test": "node test_completion.js && node --check worker.js && node --check review.js && node --check node-functions/_shared/proxy.js"
+    "test": "node test_completion.js && node test_quota.mjs && node --check worker.js && node --check review.js && node --check node-functions/_shared/proxy.js"
   }
 }

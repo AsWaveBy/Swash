@@ -71,9 +71,9 @@ A direct visit uses your browser language the first time, with English as the fa
 ### Essay and usage limits
 
 - Each essay must contain at least one English word. The maximum is **500 English words** and **6,000 UTF-8 bytes**. Shorten longer drafts yourself to choose what gets reviewed.
-- Each browser can complete **1 review per day**, including a review that finds no issues. If a review fails, you can retry manually while capacity remains.
-- The site can make up to **50 model calls per day** in total, including failed calls, retries and launch-day checks. Both daily limits reset at **00:00 UTC**. When you run out, Swash shows the reset time in your device’s time zone.
-- A separate spending cap applies sitewide. If it runs out, reviews pause even if daily calls remain. The spending cap has no fixed reset date.
+- Each browser can complete **1 review per day**, including a review that finds no issues. If a review fails, you can retry manually while reviews are open.
+- To prevent abuse, one network can submit up to **30 times per day**, including failed attempts. Daily limits reset at **00:00 UTC**. When you run out, Swash shows the reset time in your device’s time zone.
+- Reviews pause for everyone if overall use spikes or our spending cap is reached. The spending cap has no fixed reset date.
 
 The beta is free for visitors. While reviews are paused, you can still edit, copy, use the example, compare drafts and study saved feedback and cards.
 
