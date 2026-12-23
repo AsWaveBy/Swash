@@ -255,6 +255,13 @@ async function buyPack(site, name, { at = now } = {}) {
   now = early[0] + MINUTE;
   await site.deliver(transaction('transaction.completed', { user: 'ann', product: 'pro', subscription: sub, period: early, origin: 'subscription_recurring' }));
   assert.deepEqual(await site.left('ann'), [['pro', 40]]);
+
+  // The same when the early renewal can't be charged. Packs stay.
+  await site.deliver(transaction('transaction.completed', { user: 'ann', product: 'pack' }));
+  const unpaid = month(now + DAY);
+  now = unpaid[0] + MINUTE;
+  await site.deliver(subscription('subscription.updated', { id: sub, user: 'ann', status: 'past_due', period: unpaid, started: period[0] }));
+  assert.deepEqual(await site.left('ann'), [['pack', 30]]);
 }
 
 // [6] A full refund ends the credits at once and stops the plan. The ledger keeps every amount.

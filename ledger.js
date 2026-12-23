@@ -52,6 +52,10 @@ const settleRefunds = (env, payment, now) => env.DB.prepare(`UPDATE grants SET r
   ) >= (SELECT total FROM payments WHERE id = ?1) THEN coalesce(revoked_at, min(?2, expires_at)) END
   WHERE payment_id = ?1`).bind(payment, now);
 
+// Unused monthly credits never carry over, even when a new period starts early.
+const endEarlier = (env, subscription, start) => env.DB.prepare(`UPDATE grants SET expires_at = ?2
+  WHERE subscription_id = ?1 AND starts_at < ?2 AND expires_at > ?2`).bind(subscription, start);
+
 async function payment(env, event, at) {
   const data = event.data;
   const { id, origin, customer_id: customer, subscription_id: subscription, details: { totals } } = data;
@@ -96,9 +100,7 @@ async function payment(env, event, at) {
     FROM users WHERE id = ?2 ON CONFLICT DO NOTHING`)
     .bind(crypto.randomUUID(), user.id, product, 'paddle:' + (product === 'pro' ? `${subscription}:${start}` : id), credits, start, end, id,
       product === 'pro' ? subscription : null));
-  // Unused monthly credits never carry over, even when a renewal comes early.
-  if (product === 'pro') statements.push(env.DB.prepare(`UPDATE grants SET expires_at = ?2
-    WHERE subscription_id = ?1 AND starts_at < ?2 AND expires_at > ?2`).bind(subscription, start));
+  if (product === 'pro') statements.push(endEarlier(env, subscription, start));
   statements.push(settleRefunds(env, id, now));
   return { statements, current, granted: { id, user: user.id } };
 }
@@ -121,7 +123,9 @@ async function subscription(env, event, at) {
     WHERE subscriptions.status <> 'canceled' AND (excluded.status = 'canceled' OR excluded.version > subscriptions.version)`)
     .bind(id, user.issue && !known ? null : user.id, customer, status, time(data.started_at ?? data.created_at), time(data.next_billed_at),
       change?.action === 'cancel' ? time(change.effective_at) : null, status === 'past_due' ? time(event.occurred_at) : null, time(data.canceled_at), at);
-  return { statements: [statement], current: { table: 'subscriptions', id },
+  // A new period that isn't paid for still ends the one before it.
+  const unpaid = status === 'past_due' ? time(data.current_billing_period?.starts_at) : null;
+  return { statements: [statement, ...(unpaid ? [endEarlier(env, id, unpaid)] : [])], current: { table: 'subscriptions', id },
     issues: user.issue && !known ? [{ reason: user.issue, subject: id }] : [] };
 }
 
