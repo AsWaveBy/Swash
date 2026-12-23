@@ -110,6 +110,8 @@ export function openAccount(account, onChange, getSync = () => null) {
     policy.rel = 'noopener';
     note.append(policy);
     show(t('登录 Swash', 'Sign in to Swash'),
+      ...(account.open ? [] : [element('p', t('登录目前只对受邀测试者开放。不登录也能免费批改。',
+        'Sign-in is currently open to invited testers only. Free reviews work without it.'), 'account-email')]),
       element('p', t('不用密码。我们会发一个 6 位验证码到你的邮箱，第一次登录会自动创建账号。',
         'No password. We’ll email you a 6-digit code. Your first sign-in creates the account.')),
       form(async () => {
