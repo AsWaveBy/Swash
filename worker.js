@@ -1,11 +1,12 @@
 import { accountApi } from './account.js';
 import { json, network, readJson } from './http.js';
+import { PaidReview, paidApi } from './paid.js';
 import { DAILY_CALLS, MAX_BYTES, inputError } from './public/limits.js';
 import { validPreferences } from './public/scenes.js';
 import { reviewProvider } from './providers.js';
 import { review } from './review.js';
 
-export { network };
+export { network, PaidReview };
 
 const DAY = 86400000;
 const COOKIE = '__Host-swash';
@@ -195,6 +196,7 @@ export default {
     if (url.pathname !== '/api' && !url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
     try {
       if (/^\/api\/account(?:\/|$)/.test(url.pathname)) return await accountApi(request, env, url);
+      if (/^\/api\/reviews(?:\/|$)/.test(url.pathname)) return await paidApi(request, env, url);
       return await api(request, env, url);
     } catch {
       return json({ code: 'unavailable' }, 503);

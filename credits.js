@@ -1,0 +1,63 @@
+// The credit ledger. A review holds its credits while it runs, and gives them back unless it succeeds.
+const DAY = 86400000;
+export const STALE = 15 * 60000; // far longer than any review takes
+const DAILY_RUNS = 60; // per account in 24 hours, failed ones included
+
+const LEFT = '(credits - (SELECT count(*) FROM spends WHERE grant_id = grants.id))';
+const OPEN = 'user_id = ?1 AND starts_at <= ?2 AND expires_at > ?2';
+// The monthly plan first, then whichever pack ends soonest.
+const ORDER = "ORDER BY kind = 'pro' DESC, expires_at, id";
+
+// Returns the credits of a review that never finished, for example after a crash.
+function recover(env, user, now) {
+  return [
+    env.DB.prepare(`DELETE FROM spends WHERE review_id IN
+      (SELECT id FROM reviews WHERE user_id = ?1 AND state = 'running' AND started_at <= ?2)`).bind(user, now - STALE),
+    env.DB.prepare(`UPDATE reviews SET state = 'returned', code = 'timeout', ended_at = ?2
+      WHERE user_id = ?1 AND state = 'running' AND started_at <= ?3`).bind(user, now, now - STALE)
+  ];
+}
+
+export async function balance(env, user) {
+  const now = Date.now();
+  const results = await env.DB.batch([
+    ...recover(env, user, now),
+    env.DB.prepare(`SELECT kind, credits AS total, ${LEFT} AS left, expires_at AS until FROM grants WHERE ${OPEN} ${ORDER}`).bind(user, now)
+  ]);
+  return results.at(-1).results;
+}
+
+// One transaction: either every credit is held and the review is recorded, or nothing changes.
+export async function reserve(env, user, { id, words, credits }) {
+  const now = Date.now();
+  const results = await env.DB.batch([
+    ...recover(env, user, now),
+    env.DB.prepare(`SELECT (SELECT count(*) FROM reviews WHERE user_id = ?1 AND state = 'running') AS running,
+      (SELECT count(*) FROM reviews WHERE user_id = ?1 AND started_at > ?3) AS runs,
+      (SELECT coalesce(sum(${LEFT}), 0) FROM grants WHERE ${OPEN}) AS left`).bind(user, now, now - DAY),
+    env.DB.prepare(`INSERT INTO reviews (id, user_id, words, state, started_at) SELECT ?3, ?1, ?4, 'running', ?2
+      WHERE NOT EXISTS (SELECT 1 FROM reviews WHERE user_id = ?1 AND state = 'running')
+        AND (SELECT count(*) FROM reviews WHERE user_id = ?1 AND started_at > ?5) < ?6
+        AND (SELECT coalesce(sum(${LEFT}), 0) FROM grants WHERE ${OPEN}) >= ?7`)
+      .bind(user, now, id, words, now - DAY, DAILY_RUNS, credits),
+    ...Array.from({ length: credits }, (_, n) => env.DB.prepare(`INSERT INTO spends (review_id, n, grant_id)
+      SELECT ?3, ?4, id FROM grants WHERE ${OPEN} AND ${LEFT} > 0 AND EXISTS (SELECT 1 FROM reviews WHERE id = ?3) ${ORDER} LIMIT 1`)
+      .bind(user, now, id, n)),
+    env.DB.prepare('SELECT count(*) AS held FROM spends WHERE review_id = ?1').bind(id)
+  ]);
+  if (results.at(-1).results[0].held === credits) return {};
+  const { running, runs, left } = results[2].results[0];
+  return { code: running ? 'busy' : left < credits ? 'no_credits' : runs >= DAILY_RUNS ? 'daily_limit' : 'unavailable' };
+}
+
+// Ends a running review once. False when it had already ended, so a late result is never charged.
+export async function settle(env, id, code = null) {
+  const now = Date.now();
+  const results = await env.DB.batch([
+    ...(code ? [env.DB.prepare(`DELETE FROM spends WHERE review_id =
+      (SELECT id FROM reviews WHERE id = ?1 AND state = 'running')`).bind(id)] : []),
+    env.DB.prepare(`UPDATE reviews SET state = ?2, code = ?3, ended_at = ?4 WHERE id = ?1 AND state = 'running' RETURNING id`)
+      .bind(id, code ? 'returned' : 'done', code, now)
+  ]);
+  return results.at(-1).results.length === 1;
+}

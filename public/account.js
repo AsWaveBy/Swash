@@ -31,7 +31,7 @@ function explain(code) {
   }[code] ?? t('没有连上，请检查网络后再试。', 'Couldn’t connect. Check your network and try again.');
 }
 
-export function openAccount(current, onChange) {
+export function openAccount(account, onChange) {
   if (document.getElementById('account')) return;
   const opener = document.activeElement;
   const dialog = element('dialog');
@@ -106,8 +106,8 @@ export function openAccount(current, onChange) {
         const email = input.value.trim();
         if (await request('code', { email, language: t('zh', 'en') })) askCode(email);
       }, label, submitButton(t('发送验证码', 'Send code'))),
-      element('p', t('账号只保存你的邮箱。作文仍然只在这个浏览器里。',
-        'Your account holds only your email address. Your essays stay in this browser.'), 'note'));
+      element('p', t('账号只保存你的邮箱和批改次数。作文仍然只在这个浏览器里。',
+        'Your account holds your email address and review credits. Your essays stay in this browser.'), 'note'));
     input.focus();
   }
 
@@ -139,8 +139,7 @@ export function openAccount(current, onChange) {
     const submit = async () => {
       const result = await request('verify', { email, code: input.value });
       if (result) {
-        onChange(result.email);
-        showAccount(result.email);
+        showAccount(await onChange(result.email));
       } else if (input.isConnected) input.select();
     };
     input.addEventListener('input', () => { if (/^\s*\d{3}\s?\d{3}\s*$/.test(input.value)) submit(); });
@@ -152,7 +151,13 @@ export function openAccount(current, onChange) {
     input.focus();
   }
 
-  function showAccount(email) {
+  function creditLine({ kind, left, total, until }) {
+    const date = new Date(until).toLocaleDateString(t('zh-CN', 'en-US'), { year: 'numeric', month: 'long', day: 'numeric' });
+    const name = kind === 'pro' ? 'Swash Pro' : t('批改包', 'Review Pack');
+    return element('p', t(`${name}：还剩 ${left}/${total} 次，${date}到期`, `${name}: ${left} of ${total} reviews left until ${date}`));
+  }
+
+  function showAccount({ email, credits = [] }) {
     const signOut = async everywhere => {
       if (await request('signout', { everywhere })) {
         onChange(null);
@@ -163,22 +168,24 @@ export function openAccount(current, onChange) {
     const here = button(t('退出登录', 'Sign out'), () => signOut(false), 'secondary');
     actions.append(here, button(t('退出所有设备', 'Sign out everywhere'), () => signOut(true)));
     show(t('账号', 'Account'), element('p', t('已登录：', 'Signed in as ') + email, 'account-email'),
-      element('p', t('账号只保存你的邮箱。作文仍然只在这个浏览器里，退出登录不会影响它们。',
-        'Your account holds only your email address. Your essays stay in this browser, and signing out doesn’t affect them.')),
-      actions, button(t('删除账号', 'Delete account'), () => confirmDelete(email), 'danger'));
+      ...credits.map(creditLine),
+      element('p', t('作文只在这个浏览器里，退出登录不会影响它们。', 'Your essays stay in this browser. Signing out doesn’t affect them.')),
+      actions, button(t('删除账号', 'Delete account'), () => confirmDelete({ email, credits }), 'danger'));
     here.focus();
   }
 
-  function confirmDelete(email) {
+  function confirmDelete({ email, credits }) {
+    const lost = credits.reduce((sum, grant) => sum + grant.left, 0);
     if (busy) return;
     const { label, input } = field(t('输入你的邮箱来确认', 'Type your email address to confirm'), 'email',
       { autocomplete: 'off', maxLength: 254 });
     const actions = element('div', '', 'account-actions');
     actions.append(submitButton(t('永久删除', 'Delete permanently'), 'danger'),
-      button(t('取消', 'Cancel'), () => { if (!busy) showAccount(email); }));
+      button(t('取消', 'Cancel'), () => { if (!busy) showAccount({ email, credits }); }));
     show(t('删除账号', 'Delete account'),
       element('p', t('账号会立即删除，无法恢复。这个浏览器里的作文不会被删除。',
         'Your account is deleted right away and can’t be recovered. Essays in this browser are not deleted.')),
+      ...(lost ? [element('p', t(`剩余的 ${lost} 次批改会一起作废。`, `You’ll also lose your ${lost} remaining review${lost === 1 ? '' : 's'}.`), 'error')] : []),
       form(async () => {
         if (await request('delete', { email: input.value })) {
           onChange(null);
@@ -195,6 +202,6 @@ export function openAccount(current, onChange) {
   }, { once: true });
   document.body.append(dialog);
   dialog.showModal();
-  if (current) showAccount(current);
+  if (account.email) showAccount(account);
   else askEmail();
 }

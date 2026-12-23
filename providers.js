@@ -6,10 +6,10 @@ function requestBody(messages) {
   return { messages, stream: false, response_format: { type: 'json_object' } };
 }
 
-function completion(result, fromBinding = false) {
+function completion(result, fromBinding = false, maxTokens = MAX_TOKENS) {
   const choice = result?.choices?.[0];
   if (!result || result.error || result.truncated || result.incomplete_details ||
-      (result.status && result.status !== 'completed') || result.usage?.completion_tokens >= MAX_TOKENS ||
+      (result.status && result.status !== 'completed') || result.usage?.completion_tokens >= maxTokens ||
       (result.finish_reason !== undefined && result.finish_reason !== 'stop') ||
       (choice?.finish_reason !== undefined && choice.finish_reason !== 'stop') ||
       choice?.message?.refusal) return { code: 'invalid_result' };
@@ -44,23 +44,23 @@ export function workersAI(env) {
       env.AI_GATEWAY_ID !== 'swash-public-beta' ||
       env.CLOUDFLARE_AI_MODEL !== '@cf/openai/gpt-oss-20b') return null;
 
-  return async (messages, signal) => {
+  return async (messages, signal, maxTokens = MAX_TOKENS) => {
     try {
       const result = await env.AI.run(env.CLOUDFLARE_AI_MODEL, {
-        ...requestBody(messages), temperature: 0.2, max_tokens: MAX_TOKENS
+        ...requestBody(messages), temperature: 0.2, max_tokens: maxTokens
       }, {
         signal, gateway: { id: env.AI_GATEWAY_ID, skipCache: true, collectLog: false }
       });
-      return result?.error ? workersError(result.error) : completion(result, true);
+      return result?.error ? workersError(result.error) : completion(result, true, maxTokens);
     } catch (error) {
       return workersError(error);
     }
   };
 }
 
-function responsesResult(result) {
+function responsesResult(result, maxTokens) {
   if (!result || result.error || result.status !== 'completed' || result.incomplete_details ||
-      !Array.isArray(result.output) || result.usage?.output_tokens >= MAX_TOKENS) return { code: 'invalid_result' };
+      !Array.isArray(result.output) || result.usage?.output_tokens >= maxTokens) return { code: 'invalid_result' };
   const parts = result.output.filter(item => item?.type === 'message').flatMap(item => item.content ?? []);
   if (parts.some(part => part?.type === 'refusal')) return { code: 'invalid_result' };
   const raw = parts.filter(part => part?.type === 'output_text').map(part => part.text).join('');
@@ -104,7 +104,7 @@ export function openaiCompatible(env) {
   }
   if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) return null;
 
-  return async (messages, signal) => {
+  return async (messages, signal, maxTokens = MAX_TOKENS) => {
     // Workers only supports "follow" or "manual". A redirect is not ok and the key never follows it.
     const response = await fetch(url.href, {
       method: 'POST', signal, redirect: 'manual', cache: 'no-store',
@@ -113,12 +113,12 @@ export function openaiCompatible(env) {
         model: model.trim(), store: false, stream: false,
         // The relay only honors JSON mode when the input messages mention JSON, so instructions go in as a developer message.
         input: messages.map(({ role, content }) => ({ role: role === 'system' ? 'developer' : role, content })),
-        reasoning: { effort }, text: { format: { type: 'json_object' } }, max_output_tokens: MAX_TOKENS
+        reasoning: { effort }, text: { format: { type: 'json_object' } }, max_output_tokens: maxTokens
       })
     });
     if (!response.ok) return relayError(response.status, await response.json().catch(() => null));
     try {
-      return responsesResult(await response.json());
+      return responsesResult(await response.json(), maxTokens);
     } catch {
       return { code: 'invalid_result' };
     }
@@ -130,6 +130,18 @@ export function reviewProvider(env) {
   if (env.REVIEW_PROVIDER === 'openai-compatible') return openaiCompatible(env);
   if (env.REVIEW_PROVIDER === 'workers-ai') return workersAI(env);
   return null;
+}
+
+// Paid reviews use the same service until PAID_REVIEW_API_URL and PAID_REVIEW_API_KEY are both set.
+// Setting only one of them stops paid reviews, so a key never goes to the wrong service.
+export function paidProvider(env) {
+  const { PAID_REVIEW_API_URL: url, PAID_REVIEW_API_KEY: key } = env;
+  return reviewProvider({
+    ...env,
+    ...((url || key) && { REVIEW_PROVIDER: 'openai-compatible', REVIEW_API_URL: url, REVIEW_API_KEY: key }),
+    REVIEW_MODEL: env.PAID_REVIEW_MODEL ?? env.REVIEW_MODEL,
+    REVIEW_REASONING: env.PAID_REVIEW_REASONING ?? env.REVIEW_REASONING
+  });
 }
 
 // Server-only profiles. No Worker binding, automatic fetch, or client-supplied URL.

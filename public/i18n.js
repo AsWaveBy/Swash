@@ -18,6 +18,11 @@ export const sceneLabel = key => t(scenes[key], {
 }[key]);
 
 // Keep the original decision values in the library so old backups still merge.
+// Notes on a whole draft. A newer version may add areas this page does not know.
+export function areaLabel(area) {
+  return { structure: t('结构', 'Structure'), flow: t('衔接', 'Flow'), tone: t('语气', 'Tone') }[area] ?? area;
+}
+
 export function handledLabel(value) {
   return t(value, { '已采纳': 'Accepted', '已跳过': 'Skipped', '原文已改': 'Edited' }[value] ?? value);
 }
@@ -47,7 +52,7 @@ async function setInterface(language) {
   if (language === 'zh') {
     let timer;
     try {
-      const resource = import('./zh.js?v=1.4.7' + (retry ? '&retry=' + Date.now() : ''));
+      const resource = import('./zh.js?v=1.4.8' + (retry ? '&retry=' + Date.now() : ''));
       const timeout = new Promise((_, reject) => { timer = setTimeout(reject, 12000); });
       chinese = (await Promise.race([resource, timeout])).default;
     } catch {

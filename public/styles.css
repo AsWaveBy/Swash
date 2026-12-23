@@ -700,6 +700,48 @@ h2 {
   color: var(--link);
 }
 
+#reviewProgress {
+  display: block;
+  width: 100%;
+  height: 6px;
+  margin: -12px 0 24px;
+  appearance: none;
+  border: none;
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+  background: var(--line);
+}
+
+#reviewProgress::-webkit-progress-bar {
+  background: var(--line);
+}
+
+#reviewProgress::-webkit-progress-value {
+  border-radius: var(--radius-pill);
+  background: linear-gradient(90deg, var(--brand), var(--wave));
+  transition: width 600ms ease-out;
+}
+
+#reviewProgress::-moz-progress-bar {
+  border-radius: var(--radius-pill);
+  background: linear-gradient(90deg, var(--brand), var(--wave));
+}
+
+#overview {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 24px;
+  padding: 16px;
+  border-radius: var(--radius-control);
+  background: var(--subtle);
+}
+
+#overview strong {
+  display: block;
+  color: var(--link);
+  font-size: .875rem;
+}
+
 #reviewDraft.pending {
   color: var(--link);
   border-color: var(--brand);

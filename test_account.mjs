@@ -1,7 +1,6 @@
 // Sign-in by emailed code, run against real SQLite. No network and no real mail.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
+import { memoryD1 } from './test_d1.mjs';
 import worker from './worker.js';
 
 let now = Date.UTC(2027, 0, 15, 12);
@@ -10,15 +9,7 @@ const MINUTE = 60000;
 const DAY = 86400000;
 
 function site(vars = {}) {
-  const db = new DatabaseSync(':memory:');
-  db.exec(readFileSync(new URL('./migrations/0001_accounts.sql', import.meta.url), 'utf8'));
-  // D1 returns null when a statement yields no row.
-  const prepare = (sql, args = []) => ({
-    bind: (...values) => prepare(sql, values),
-    first: async () => db.prepare(sql).get(...args) ?? null,
-    run: async () => db.prepare(sql).run(...args)
-  });
-  const DB = { prepare: sql => prepare(sql), batch: async list => { for (const item of list) await item.run(); } };
+  const { db, DB } = memoryD1();
   const mail = [];
   const env = { DB, ACCOUNTS: 'on', ACCOUNT_SECRET: 'x'.repeat(32), EMAIL: { send: async item => {
     if (env.mailDown) throw Object.assign(new Error(), { code: 'E_DELIVERY_FAILED' });

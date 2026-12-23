@@ -1,4 +1,6 @@
-import { MAX_BYTES, MAX_ISSUES, MAX_WORDS, inputError, wordCount } from './limits.js';
+import {
+  MAX_BYTES, MAX_ISSUES, MAX_WORDS, PAID_BYTES, PAID_SINGLE, PAID_WORDS, creditsFor, inputError, wordCount
+} from './limits.js';
 import { newEssay, newLibrary, essayTitle } from './essay.js?v=1.4';
 import { openLibrary } from './library.js?v=1.4';
 import { receiveReview, editText, decide, undo, canUndo, canReopen, reopen } from './actions.js?v=1.4';
@@ -6,7 +8,7 @@ import { levels, scenes } from './scenes.js';
 import { cardStatus } from './schedule.js';
 import {
   t, explain, locale, initLanguages, switchInterface, setExplanation, explanationLanguage,
-  sceneLabel, sceneOrder, levelLabel, handledLabel
+  sceneLabel, sceneOrder, levelLabel, handledLabel, areaLabel
 } from './i18n.js';
 
 await initLanguages();
@@ -37,6 +39,7 @@ let pending;
 let saveError = '';
 let quota = null;
 let checking = false;
+let account = { open: false, email: null };
 let toastTimer;
 let activeSourceStart = null;
 let reviewReadyState = null;
@@ -92,7 +95,7 @@ function load(name) {
   if (!modules.get(name)) {
     // Retry a failed request with a fresh URL, then reuse the successful module.
     const retry = modules.has(name) ? '&retry=' + Date.now() : '';
-    const version = ['challenge', 'documents', 'export', 'backup'].includes(name) ? '1.4.7' : '1.4';
+    const version = ['challenge', 'documents', 'export', 'backup', 'account'].includes(name) ? '1.4.8' : '1.4';
     modules.set(name, import('./' + name + '.js?v=' + version + retry).catch(error => {
       modules.set(name, null);
       throw error;
@@ -200,10 +203,15 @@ function renderBlankStarter() {
 function renderStats(submitting = false) {
   const count = wordCount(current.text);
   $('#wordCount').textContent = count;
-  const code = inputError(current.text);
+  const paid = creditsLeft() > 0;
+  $('#wordLimit').textContent = paid ? PAID_WORDS.toLocaleString('en') : MAX_WORDS;
+  const problem = paid ? inputError(current.text, PAID_WORDS, PAID_BYTES) : inputError(current.text);
+  const code = paid && ['too_long', 'too_large'].includes(problem) ? 'paid_' + problem : problem;
   const invalid = code && (code !== 'empty' || submitting || current.text.trim());
   $('#inputError').textContent = invalid ? errorText(code) : '';
   $('#counter').classList.toggle('error', Boolean(invalid));
+  const [words, bytes] = paid ? [PAID_WORDS, PAID_BYTES] : [MAX_WORDS, MAX_BYTES];
+  $('#counter').title = t(`每篇最多 ${words} 个英文单词，且不超过 ${bytes} 字节。`, `Up to ${words} English words and ${bytes} bytes per essay.`);
   editor.setAttribute('aria-invalid', String(Boolean(invalid)));
   $('#copyDraft').disabled = !current.text;
   $('#openExport').disabled = $('#quotaExport').disabled = !current.text.trim() && !current.review;
@@ -215,6 +223,7 @@ function renderStats(submitting = false) {
 function renderDraft(typing = false) {
   $('#documentType').textContent = essayTitle(current);
   renderStats();
+  if (creditsLeft()) renderQuota();
   renderMirror();
   renderReview(typing);
 }
@@ -494,9 +503,12 @@ $('#undo').addEventListener('click', () => {
 function reviewStatus(doc) {
   const { review, note } = doc;
   if (pending?.doc === doc && !pending.discarded) {
+    if (pending.paid) return pendingText();
     return t('正在批改提交的版本，通常需要 10–15 秒…', 'Reviewing your submitted draft (usually takes 10–15 seconds)…');
   }
   if (note) return displayNote(note) + (review ? t(' 下面保留上次成功的反馈。', ' Your last review is still shown below.') : '');
+  if (!review && creditsLeft()) return t('提交后会标出要改的地方，再对结构和语气给出整体建议。',
+    'Request a review to see suggested edits, plus notes on structure and tone.');
   if (!review) return t(
     `提交后会在原文标出最多 ${MAX_ISSUES} 处，并用${explain('中文', '英文')}解释修改理由。`,
     `Request a review to see up to ${MAX_ISSUES} suggestions in your draft, with explanations in ${explain('Chinese', 'English')}.`
@@ -516,10 +528,33 @@ function reviewStatus(doc) {
     : t('本次批改没有发现明显问题。', 'No obvious issues found.');
 }
 
+function renderOverview(notes = []) {
+  $('#overview').hidden = !notes.length;
+  $('#overview').replaceChildren(...notes.map(({ area, message }) => {
+    const note = document.createElement('p');
+    const label = document.createElement('strong');
+    label.textContent = areaLabel(area);
+    note.append(label, message);
+    note.lang = /\p{Script=Han}/u.test(message) ? 'zh-CN' : 'en';
+    return note;
+  }));
+}
+
+function renderProgress() {
+  const bar = $('#reviewProgress');
+  bar.hidden = !(pending?.paid && pending.doc === current && !pending.discarded);
+  if (bar.hidden) return;
+  bar.setAttribute('aria-label', t('批改进度', 'Review progress'));
+  bar.max = pending.total || 1;
+  // A sliver from the start shows that work is under way.
+  bar.value = Math.max(pending.done, .15);
+}
+
 let renderedIssues;
 function renderReview(typing = false) {
   const { review, note } = current;
   const issues = review?.issues || [];
+  renderProgress();
 
   const status = $('#reviewStatus');
   status.classList.toggle('error', Boolean(note));
@@ -529,7 +564,7 @@ function renderReview(typing = false) {
   $('#undo').hidden = !canUndo(current);
   renderBlankStarter();
   // Typing can move offsets without changing any visible advice or bookmark.
-  const signature = [review?.readOnly, ...issues.map(issue => (issue.handled || '') + ':' + canReopen(current, issue))].join('|');
+  const signature = [review?.id, review?.readOnly, ...issues.map(issue => (issue.handled || '') + ':' + canReopen(current, issue))].join('|');
   if (typing && signature === renderedIssues) return;
   renderedIssues = signature;
   const open = issues.filter(issue => !issue.handled);
@@ -539,11 +574,12 @@ function renderReview(typing = false) {
   }
   if (open.length && !typing) clearTrial();
   $('#exampleNext').hidden = current !== example || open.length > 0 || $('#trial').hasChildNodes();
+  renderOverview(review?.overview);
   $('#issueList').replaceChildren(...open.map(issue => issueElement(issue)));
   $('#processedList').replaceChildren(...handled.map(issue => issueElement(issue)));
   $('#processed').hidden = !handled.length;
   $('#processedLabel').textContent = t('已处理 ' + handled.length + ' 处', `Reviewed (${handled.length})`);
-  $('#copyReview').hidden = !issues.length;
+  $('#copyReview').hidden = !issues.length && !review?.overview;
   $('#compare').hidden = !review;
   $('#preview').hidden = Boolean(review || pending?.doc === current);
 }
@@ -828,7 +864,6 @@ $('#openReport').addEventListener('click', () => openFeature('report', ({ openRe
 }, 'practice'));
 
 // Sign-in stays out of sight until it opens to everyone. "#login" shows it to invited testers.
-let account = { open: false, email: null };
 const invited = location.hash === '#login';
 
 function renderAccount() {
@@ -839,9 +874,11 @@ function renderAccount() {
   toggle.title = account.email ?? label;
 }
 
-const openAccount = () => openFeature('account', feature => feature.openAccount(account.email, email => {
-  account = { ...account, email };
-  renderAccount();
+const openAccount = () => openFeature('account', feature => feature.openAccount(account, async email => {
+  account = { open: account.open, email };
+  await refreshAccount();
+  resumeReview().catch(() => {});
+  return account;
 }), 'account');
 $('#accountButton').addEventListener('click', openAccount);
 
@@ -875,14 +912,15 @@ async function copy(text, success) {
   }
 }
 
-function formatReview(issues) {
-  return issues.map(issue =>
-    [severityLabel(issue.severity), issue.quote, issue.replacement, reasonFor(issue)].join('\n')
-  ).join('\n\n');
+function formatReview({ issues, overview = [] }) {
+  return [
+    ...overview.map(({ area, message }) => areaLabel(area) + '\n' + message),
+    ...issues.map(issue => [severityLabel(issue.severity), issue.quote, issue.replacement, reasonFor(issue)].join('\n'))
+  ].join('\n\n');
 }
 
 $('#copyDraft').addEventListener('click', () => copy(current.text, t('已复制全文', 'Draft copied')));
-$('#copyReview').addEventListener('click', () => copy(formatReview(current.review.issues), t('已复制批改建议', 'Suggestions copied')));
+$('#copyReview').addEventListener('click', () => copy(formatReview(current.review), t('已复制批改建议', 'Suggestions copied')));
 const systemTheme = matchMedia('(prefers-color-scheme: dark)');
 let theme;
 try { theme = localStorage.getItem('swash-theme'); } catch { /* Use the system setting. */ }
@@ -916,7 +954,15 @@ const errors = {
   unavailable: '暂时无法完成批改，请稍后再试。',
   invalid_result: '批改结果不完整或无法核对原文，请稍后再试。',
   no_quota: '上次提交时额度不足或批改已暂停，请查看当前额度。',
-  incomplete: '未收到完整的批改结果，请检查网络并刷新额度。'
+  incomplete: '未收到完整的批改结果，请检查网络并刷新额度。',
+  paid_too_large: `正文超过 ${PAID_BYTES} 字节，请缩短后再提交。`,
+  paid_too_long: `每篇最多 ${PAID_WORDS} 个英文单词，请缩短后再提交。`,
+  paid_failed: '批改没有完成，没有扣次数，请再试一次。',
+  paid_lost: '没有取到批改结果。没完成的批改不扣次数，请检查网络后刷新页面。',
+  paid_busy: '你的账号还有一篇作文正在批改，请等它完成。',
+  no_credits: '剩余次数不够批改这一篇。',
+  daily_limit: '这个账号 24 小时内提交太多，请明天再试。',
+  signed_out: '登录已过期，请重新登录后再提交。'
 };
 const englishErrors = {
   empty: 'Write or paste some English first.',
@@ -934,7 +980,15 @@ const englishErrors = {
   unavailable: 'Review is unavailable. Try again later.',
   invalid_result: 'The review was incomplete or didn’t match the original. Try again later.',
   no_quota: 'Your last review was paused or over quota. Check your current allowance.',
-  incomplete: 'The full review didn’t arrive. Check your connection and refresh your quota.'
+  incomplete: 'The full review didn’t arrive. Check your connection and refresh your quota.',
+  paid_too_large: `Shorten your draft to ${PAID_BYTES} bytes or less.`,
+  paid_too_long: `Keep your draft to ${PAID_WORDS} English words or fewer.`,
+  paid_failed: 'The review didn’t finish and wasn’t counted. Please try again.',
+  paid_lost: 'The result didn’t arrive. Unfinished reviews aren’t counted. Check your connection and reload the page.',
+  paid_busy: 'Your account has another review in progress. Wait for it to finish.',
+  no_credits: 'You don’t have enough reviews left for this essay.',
+  daily_limit: 'Too many reviews from this account in 24 hours. Try again tomorrow.',
+  signed_out: 'You’ve been signed out. Sign in again, then submit.'
 };
 const errorText = code => t(errors[code], englishErrors[code]);
 const quotaErrors = new Set(['browser_limit', 'site_limit', 'budget_limit', 'paused', 'no_quota']);
@@ -989,6 +1043,9 @@ function resetMessage(now, reset, monthly) {
 let resetTimer;
 function renderQuota() {
   clearTimeout(resetTimer);
+  const left = creditsLeft();
+  $('#useFree').hidden = $('#privacyPaid').hidden = true;
+  if (left && current && current !== example) return renderCredits(left);
   const allowed = canReview();
   let personalLimit = false;
   let summary;
@@ -1034,6 +1091,30 @@ function renderQuota() {
   if (current?.note) renderReview(true);
 }
 
+const creditsLeft = () => (account.credits ?? []).reduce((sum, grant) => sum + (grant.until > Date.now() ? grant.left : 0), 0);
+const pendingText = () => pending.total ? t(`正在批改，已完成 ${pending.done}/${pending.total}。可以先离开，1 小时内回来都能看到结果。`,
+  `Reviewing, ${pending.done} of ${pending.total} parts done. You can leave and come back within an hour.`)
+  : t('正在提交…', 'Submitting…');
+
+// The same controls as renderQuota, for an account with reviews left.
+function renderCredits(left) {
+  const cost = creditsFor(wordCount(current.text));
+  const online = navigator.onLine;
+  $('#quota').textContent = !online ? t('离线中。可以继续写作和复习，联网后再批改。', 'Offline. You can write and practice. Reconnect for AI review.')
+    : pending ? pending.paid ? pendingText() : t('正在批改提交的版本，通常需要 10–15 秒…', 'Reviewing your submitted draft (usually takes 10–15 seconds)…')
+      : cost > left ? t(`超过 ${PAID_SINGLE.toLocaleString('en')} 词要用 2 次，还剩 1 次。`, `Over ${PAID_SINGLE.toLocaleString('en')} words uses 2 reviews. You have 1 left.`)
+        : t(`还可批改 ${left} 次${cost > 1 ? `，这篇用 ${cost} 次` : ''}`, `${left} review${left === 1 ? '' : 's'} left${cost > 1 ? `. This essay uses ${cost}` : ''}`);
+  $('#privacyPaid').hidden = false;
+  $('#quotaActions').hidden = $('#refreshStatus').hidden = true;
+  $('#useFree').hidden = Boolean(pending) || !current.text.trim() || !canReview() || Boolean(inputError(current.text));
+  $('#useFree').textContent = t('改用今天的免费批改', 'Use today’s free review');
+  const reviewButton = $('#reviewDraft');
+  reviewButton.disabled = !online || Boolean(pending) || cost > left;
+  reviewButton.classList.toggle('pending', Boolean(pending));
+  reviewButton.setAttribute('aria-busy', String(Boolean(pending)));
+  $('#reviewLabel').textContent = pending ? t('批改中…', 'Reviewing…') : t('批改这篇', 'Review this essay');
+}
+
 async function request(path, options, timeout) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
@@ -1063,8 +1144,120 @@ async function refreshStatus() {
   }
 }
 
+// Shared by both kinds of review once the answer, or its absence, is known.
+function endReview(doc, version) {
+  const keep = !pending.discarded && state.essays.includes(doc);
+  pending = null;
+  renderQuota();
+  const saved = keep ? library.save() : Promise.resolve(false);
+  if ($('#library').open) renderLibrary();
+  if (current === doc) {
+    renderMirror();
+    renderReview();
+    const autoJump = keep && version === doc.version && !document.querySelector('dialog[open]')
+      && [document.body, $('#reviewDraft'), $('#useFree')].includes(document.activeElement);
+    if (autoJump) goToReview();
+    else if (keep) showReviewReady(Boolean(doc.note));
+  }
+  return saved;
+}
+
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+function paidNote(code) {
+  if (['too_long', 'too_large', 'busy'].includes(code)) return errors['paid_' + code];
+  return ['paused', 'no_credits', 'daily_limit', 'signed_out', 'empty', 'invalid'].includes(code) ? errors[code] : errors.paid_failed;
+}
+
+// The review runs on the server. Keep asking until it ends, through sleep, lost connections and reloads.
+async function followReview(first) {
+  const task = pending;
+  const { doc } = task;
+  const giveUp = Date.now() + 15 * 60000;
+  let data = first;
+  while (data === undefined || data?.state === 'running') {
+    if (data) {
+      Object.assign(task, { done: data.done, total: data.total });
+      renderQuota();
+      if (current === doc) renderReview(true);
+    }
+    await pause(document.hidden ? 4000 : 1500);
+    try {
+      const result = await request('/api/reviews', {}, 10000);
+      data = result.ok ? result.data : result.data?.code === 'signed_out' ? { state: 'failed', code: 'signed_out' } : undefined;
+    } catch {
+      data = undefined;
+    }
+    if (!data && Date.now() > giveUp) data = null;
+  }
+  const version = doc.text === data?.text ? doc.version : 0;
+  const present = !task.discarded && state.essays.includes(doc);
+  let received = false;
+  if (present && data?.state === 'done') {
+    received = receiveReview(doc, data.text, version, data.issues, data.overview);
+    if (!received) doc.note = errors.invalid_result;
+  } else if (present && !(task.resumed && data?.state === 'none')) {
+    // For a resumed review, "none" means another tab has already collected it.
+    doc.note = data?.state === 'failed' ? paidNote(data.code) : errors.paid_lost;
+  }
+  const saved = await endReview(doc, version);
+  // Until the result is safely stored here, leave it on the server for another try.
+  if (data?.id && (saved || !present || data.state === 'failed')) {
+    request('/api/reviews', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: data.id }) }, 10000).catch(() => {});
+  }
+  await refreshAccount();
+  // Going offline meanwhile also cleared the free allowance.
+  if (!quota) refreshStatus();
+}
+
+async function paidReview() {
+  if (renderStats(true)) return editor.focus();
+  const doc = current;
+  const body = {
+    text: doc.text, scene: $('#scene').value, level: $('#level').value, explanation: explanationLanguage(), essay: doc.id
+  };
+  pending = { doc, paid: true, done: 0, total: 0 };
+  hideReviewReady();
+  renderQuota();
+  renderReview();
+  let first;
+  try {
+    const { ok, data } = await request('/api/reviews', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+    }, 20000);
+    first = ok ? data : { state: 'failed', code: data?.code };
+  } catch { /* It may have started all the same. Ask. */ }
+  return followReview(first);
+}
+
+// A review started before this page was closed, or on this browser in another tab.
+async function resumeReview() {
+  if (pending || !account.email) return;
+  const { ok, data } = await request('/api/reviews', {}, 10000);
+  const doc = ok && state.essays.find(item => item.id === data.essay);
+  // One from another device stays there for that device to collect.
+  if (!doc || pending || data.state === 'none') return;
+  pending = { doc, paid: true, resumed: true, done: data.done ?? 0, total: data.total ?? 0 };
+  renderQuota();
+  if (current === doc) renderReview();
+  await followReview(data);
+}
+
+async function refreshAccount() {
+  try {
+    const { ok, data } = await request('/api/account', {}, 12000);
+    if (ok) account = data;
+  } catch { /* Writing never depends on an account. */ }
+  renderAccount();
+  if (!current) return;
+  renderStats();
+  renderQuota();
+  if (!current.review) renderReview();
+}
+
 async function reviewDraft(event) {
   if (event.detail > 1 || pending || checking || current === example) return;
+  const free = event.currentTarget === $('#useFree');
+  if (creditsLeft() && !free) return paidReview();
   if (!canReview()) return renderQuota();
   if (renderStats(true)) {
     editor.focus();
@@ -1099,19 +1292,7 @@ async function reviewDraft(event) {
     quota = null;
     if (!pending.discarded && state.essays.includes(doc)) doc.note = errors.incomplete;
   } finally {
-    const keep = !pending.discarded && state.essays.includes(doc);
-    pending = null;
-    renderQuota();
-    if (keep) library.save();
-    if ($('#library').open) renderLibrary();
-    if (current === doc) {
-      renderMirror();
-      renderReview();
-      const autoJump = keep && version === doc.version && !document.querySelector('dialog[open]')
-        && [document.body, $('#reviewDraft')].includes(document.activeElement);
-      if (autoJump) goToReview();
-      else if (keep) showReviewReady(Boolean(doc.note));
-    }
+    endReview(doc, version);
   }
 }
 
@@ -1125,7 +1306,7 @@ window.addEventListener('offline', () => {
 });
 window.addEventListener('online', refreshStatus);
 $('#reviewDraft').addEventListener('click', reviewDraft);
-$('#wordLimit').textContent = MAX_WORDS;
+$('#useFree').addEventListener('click', reviewDraft);
 function renderLanguage() {
   const sceneSelect = $('#scene');
   const selectedScene = current?.scene || sceneSelect.value || 'general';
@@ -1136,10 +1317,6 @@ function renderLanguage() {
   $('#quotaExample').textContent = t('试改范文（不占额度）', 'Try a sample (no quota used)');
   $('#quotaCards').textContent = t('去错题本复习', 'Open Practice');
   $('#quotaExport').textContent = t('导出当前稿', 'Export current draft');
-  $('#counter').title = t(
-    `每篇最多 ${MAX_WORDS} 个英文单词，且不超过 ${MAX_BYTES} 字节。`,
-    `Up to ${MAX_WORDS} English words and ${MAX_BYTES} bytes per essay.`
-  );
   $('#previewIssue').replaceChildren(issueElement(preview, true));
   renderReviewReady();
   if (!current) return;
@@ -1185,11 +1362,10 @@ editor.disabled = false;
 $('#languageButton').disabled = false;
 renderQuota();
 refreshStatus();
-fetch('/api/account', { cache: 'no-store', signal: AbortSignal.timeout(12000) }).then(async response => {
-  if (!response.ok) return;
-  account = await response.json();
-  renderAccount();
-}).catch(() => { /* Writing never depends on an account. */ }).finally(() => { if (invited) openAccount(); });
+refreshAccount().then(() => {
+  if (invited) openAccount();
+  return resumeReview();
+}).catch(() => {});
 
 if ('serviceWorker' in navigator && window.isSecureContext) {
   navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })

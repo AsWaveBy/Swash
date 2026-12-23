@@ -1,3 +1,4 @@
+import { balance } from './credits.js';
 import { json, network, readJson } from './http.js';
 
 const MINUTE = 60000;
@@ -164,7 +165,7 @@ export async function accountApi(request, env, url) {
 
   if (!action) {
     const user = await currentUser(request, env);
-    return json({ open: mode(env) === 'on', email: user?.email ?? null });
+    return json({ open: mode(env) === 'on', email: user?.email ?? null, ...(user && { credits: await balance(env, user.id) }) });
   }
   if (mode(env) === 'off') return json({ code: 'closed' }, 503);
   const { data, code } = await readJson(request, 1000);
@@ -183,6 +184,7 @@ export async function accountApi(request, env, url) {
   }
   // Typing the address again guards against a stray click.
   if (address(data.email) !== user.email) return json({ code: 'email_mismatch' }, 400);
+  await env.PAID?.getByName(user.id).fetch('https://paid.internal/', { method: 'DELETE', body: '{}' });
   await env.DB.batch([
     env.DB.prepare('DELETE FROM sessions WHERE user_id = ?1').bind(user.id),
     env.DB.prepare('DELETE FROM codes WHERE email = ?1').bind(user.email),

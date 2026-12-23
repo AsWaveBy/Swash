@@ -1,5 +1,5 @@
-import { handledLabel, t } from './i18n.js';
-import { localizedTitle } from './prompts.js?v=1.4.7';
+import { areaLabel, handledLabel, t } from './i18n.js';
+import { localizedTitle } from './prompts.js?v=1.4.8';
 
 function download(title, extension, type, data) {
   const name = Array.from(title || t('作文', 'Essay')).slice(0, 48).join('').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_');
@@ -70,6 +70,11 @@ function report(content, { title, text, review }) {
   add(content, 'h2', t('批改建议', 'Suggestions'));
   if (review.readOnly) add(content, 'p', t('上次反馈仅供对照，当前稿尚未批改。',
     'This feedback applies to your submitted draft. Your current draft has not been reviewed yet.'));
+  for (const { area, message } of review.overview ?? []) {
+    const item = add(content, 'article', '');
+    add(item, 'h3', areaLabel(area));
+    add(item, 'p', message).lang = /\p{Script=Han}/u.test(message) ? 'zh-CN' : 'en';
+  }
   if (!review.issues.length) add(content, 'p', t('本次批改没有发现明显问题。', 'This review found no clear issues.'));
   review.issues.forEach((issue, i) => {
     const item = add(content, 'article', '');

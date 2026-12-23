@@ -9,7 +9,7 @@ function changed(doc) {
   lastDecision.delete(doc);
 }
 
-export function receiveReview(doc, original, version, issues) {
+export function receiveReview(doc, original, version, issues, overview) {
   if (typeof original !== 'string' || !Number.isSafeInteger(version) || version < 0
     || version > doc.version || !validIssues(original, issues)) return false;
 
@@ -18,7 +18,8 @@ export function receiveReview(doc, original, version, issues) {
     readOnly: version !== doc.version || original !== doc.text,
     issues: issues.map(({ quote, replacement, message, severity, start, end }) => ({
       quote, replacement, message, severity, start, end, sourceStart: start
-    }))
+    })),
+    ...(overview?.length && { overview: overview.map(({ area, message }) => ({ area, message })) })
   };
   doc.note = '';
   doc.updatedAt = Date.now();

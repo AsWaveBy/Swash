@@ -21,10 +21,16 @@
     { "name": "EMAIL", "allowed_sender_addresses": ["login@swash.aswaveby.com"] }
   ],
   "durable_objects": {
-    "bindings": [{ "name": "QUOTA", "class_name": "ReviewQuota" }]
+    "bindings": [
+      { "name": "QUOTA", "class_name": "ReviewQuota" },
+      { "name": "PAID", "class_name": "PaidReview" }
+    ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ReviewQuota"] }],
-  // Keep REVIEW_PROVIDER, REVIEW_MODEL, REVIEW_REASONING and ACCOUNTS as set in the dashboard. Never list them below.
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["ReviewQuota"] },
+    { "tag": "v2", "new_sqlite_classes": ["PaidReview"] }
+  ],
+  // Keep REVIEW_PROVIDER, REVIEW_MODEL, REVIEW_REASONING, PAID_REVIEW_* and ACCOUNTS as set in the dashboard. Never list them below.
   "keep_vars": true,
   "vars": {
     "REVIEW_ENABLED": "false",
