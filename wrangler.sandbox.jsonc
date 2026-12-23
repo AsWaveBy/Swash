@@ -33,7 +33,7 @@
     { "tag": "v2", "new_sqlite_classes": ["PaidReview"] }
   ],
   // Secrets: ACCOUNT_SECRET, ACCOUNT_TESTERS, PADDLE_API_KEY, PADDLE_WEBHOOK_SECRET.
-  // Still to add here once they exist, all public: PADDLE_CLIENT_TOKEN, PADDLE_PRICE_PRO, PADDLE_PRICE_PACK.
+  // The PADDLE_* values below are public and belong to the sandbox account only.
   "vars": {
     "REVIEW_ENABLED": "true",
     "REVIEW_PROVIDER": "workers-ai",
@@ -41,6 +41,9 @@
     "CLOUDFLARE_AI_MODEL": "@cf/openai/gpt-oss-20b",
     "DAILY_CALL_CEILING": "20",
     "ACCOUNTS": "testers",
-    "CHECKOUT": "testers"
+    "CHECKOUT": "testers",
+    "PADDLE_CLIENT_TOKEN": "test_6ff03e36364d938560e92e21115",
+    "PADDLE_PRICE_PRO": "pri_01magsc8c9kq6r7xvr4z9ttmx4",
+    "PADDLE_PRICE_PACK": "pri_01magsc9ehp6xgd9b19hg5gw6c"
   }
 }
