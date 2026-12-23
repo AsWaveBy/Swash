@@ -18,6 +18,13 @@ function recover(env, user, now) {
   ];
 }
 
+// When Pro ends, or ended. null for an account that never had it.
+export async function proUntil(env, user) {
+  const row = await env.DB.prepare(`SELECT MAX(expires_at) AS until FROM grants
+    WHERE user_id = ?1 AND kind = 'pro' AND starts_at <= ?2`).bind(user, Date.now()).first();
+  return row?.until ?? null;
+}
+
 export async function balance(env, user) {
   const now = Date.now();
   const results = await env.DB.batch([

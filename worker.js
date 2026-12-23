@@ -5,6 +5,7 @@ import { DAILY_CALLS, MAX_BYTES, inputError } from './public/limits.js';
 import { validPreferences } from './public/scenes.js';
 import { reviewProvider } from './providers.js';
 import { review } from './review.js';
+import { cleanUp, exportApi, syncApi } from './sync.js';
 
 export { network, PaidReview };
 
@@ -191,10 +192,13 @@ async function api(request, env, url) {
 }
 
 export default {
+  scheduled: (event, env) => env.DB && cleanUp(env),
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname !== '/api' && !url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
     try {
+      if (url.pathname === '/api/account/export') return await exportApi(request, env, url);
+      if (/^\/api\/sync(?:\/|$)/.test(url.pathname)) return await syncApi(request, env, url);
       if (/^\/api\/account(?:\/|$)/.test(url.pathname)) return await accountApi(request, env, url);
       if (/^\/api\/reviews(?:\/|$)/.test(url.pathname)) return await paidApi(request, env, url);
       return await api(request, env, url);

@@ -125,13 +125,15 @@ export async function openLibrary(onStatus) {
     try {
       // Compare and write under one origin-wide lock. A queued request can
       // include newer keystrokes, so skip it if a previous one saved them all.
-      return await navigator.locks.request(key, () => {
+      const saved = await navigator.locks.request(key, () => {
         if (next && JSON.stringify(state) !== before) {
           report('changed');
           return false;
         }
         return (!next && !dirty) || commit(next);
       });
+      if (saved) api.changed?.();
+      return saved;
     } catch {
       // A destructive operation may have reached the first verified write.
       // Never autosave the old in-memory copy over that recovery marker.
@@ -147,13 +149,44 @@ export async function openLibrary(onStatus) {
     // Keep live essay references and only commit the exact merge just confirmed.
     const before = JSON.stringify(state);
     try {
-      return await navigator.locks.request(key, () => JSON.stringify(state) === before && commit({
+      const saved = await navigator.locks.request(key, () => JSON.stringify(state) === before && commit({
         ...state, essays: state.essays.concat(essays), cards: state.cards.concat(cards)
       }));
+      if (saved) api.changed?.();
+      return saved;
     } catch {
       // An additive write never retires a draft. A full store need not disable editing.
       return false;
     }
+  }
+
+  // Takes in changes from another device. Refuses if anything was typed since `before` was read.
+  async function merge(next, before, renamed) {
+    if (blocked || (draft !== null && !legacy)) return false;
+    try {
+      return await navigator.locks.request(key, () => {
+        if (JSON.stringify(state) !== before) return false;
+        const live = new Map(state.essays.map(doc => [doc.id, doc]));
+        if (!commit(next)) return false;
+        // The page and a running review hold on to these objects, so refill them instead of replacing them.
+        const moved = new Set(renamed.values());
+        state.essays = state.essays.map(doc => {
+          const old = live.get(renamed.get(doc.id) ?? (moved.has(doc.id) ? '' : doc.id));
+          if (!old || old === doc) return doc;
+          for (const name of Object.keys(old)) delete old[name];
+          return Object.assign(old, doc);
+        });
+        editSpan = undefined;
+        return true;
+      });
+    } catch {
+      report(blocked || 'unavailable');
+      return false;
+    }
+  }
+
+  function fresh() {
+    try { return current(); } catch { return false; }
   }
 
   async function restore() {
@@ -227,5 +260,7 @@ export async function openLibrary(onStatus) {
     if (!document.hidden) check();
     else if (dirty && !blocked) save();
   });
-  return { state, save, saveEdit: doc => save(undefined, doc), append, refreshStatus: () => report(status) };
+  // Sync sets `changed` to hear about every verified save.
+  const api = { state, save, saveEdit: doc => save(undefined, doc), append, merge, fresh, changed: null, refreshStatus: () => report(status) };
+  return api;
 }

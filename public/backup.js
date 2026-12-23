@@ -5,7 +5,7 @@ const feedback = ['sourceStart', 'quote', 'replacement', 'message', 'severity'];
 
 // Keep a fixed field order for comparisons. Never include migration data or
 // browser settings, and reject unknown fields in an incoming backup.
-function snapshot(state, importing = false) {
+export function snapshot(state, importing = false) {
   function pick(item, keys) {
     const result = {};
     for (const key of keys) if (Object.hasOwn(item, key)) result[key] = item[key];

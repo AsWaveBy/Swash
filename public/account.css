@@ -70,3 +70,44 @@
 #account > [role="status"]:not(:empty) {
   margin-top: 12px;
 }
+
+#account h3 {
+  margin: 24px 0 8px;
+  font-size: 1rem;
+}
+
+#account .account-export {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding-inline: 12px;
+  color: var(--link);
+  font-weight: 600;
+}
+
+#account .deleted {
+  display: grid;
+  gap: 12px;
+  max-height: 50vh;
+  margin: 16px 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+#account .deleted li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+#account .deleted span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+#account .deleted small {
+  display: block;
+  color: var(--muted);
+}

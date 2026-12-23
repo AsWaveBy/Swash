@@ -1,4 +1,4 @@
-import { balance } from './credits.js';
+import { balance, proUntil } from './credits.js';
 import { json, network, readJson } from './http.js';
 
 const MINUTE = 60000;
@@ -165,7 +165,7 @@ export async function accountApi(request, env, url) {
 
   if (!action) {
     const user = await currentUser(request, env);
-    return json({ open: mode(env) === 'on', email: user?.email ?? null, ...(user && { credits: await balance(env, user.id) }) });
+    return json({ open: mode(env) === 'on', email: user?.email ?? null, ...(user && { credits: await balance(env, user.id), pro: await proUntil(env, user.id) }) });
   }
   if (mode(env) === 'off') return json({ code: 'closed' }, 503);
   const { data, code } = await readJson(request, 1000);

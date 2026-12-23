@@ -31,7 +31,10 @@ function explain(code) {
   }[code] ?? t('没有连上，请检查网络后再试。', 'Couldn’t connect. Check your network and try again.');
 }
 
-export function openAccount(account, onChange) {
+const KEEP = 30 * 86400000; // The cloud copy after Pro ends.
+const day = time => new Date(time).toLocaleDateString(t('zh-CN', 'en-US'), { year: 'numeric', month: 'long', day: 'numeric' });
+
+export function openAccount(account, onChange, getSync = () => null) {
   if (document.getElementById('account')) return;
   const opener = document.activeElement;
   const dialog = element('dialog');
@@ -152,12 +155,112 @@ export function openAccount(account, onChange) {
   }
 
   function creditLine({ kind, left, total, until }) {
-    const date = new Date(until).toLocaleDateString(t('zh-CN', 'en-US'), { year: 'numeric', month: 'long', day: 'numeric' });
+    const date = day(until);
     const name = kind === 'pro' ? 'Swash Pro' : t('批改包', 'Review Pack');
     return element('p', t(`${name}：还剩 ${left}/${total} 次，${date}到期`, `${name}: ${left} of ${total} reviews left until ${date}`));
   }
 
-  function showAccount({ email, credits = [] }) {
+  function problem(code) {
+    return {
+      offline: t('没有连上，请检查网络后再试。', 'Couldn’t connect. Check your network and try again.'),
+      pro_ended: t('Pro 已结束，不能再上传新内容。', 'Pro has ended, so nothing new can be uploaded.'),
+      signed_out: t('登录已过期，请重新登录。', 'You’ve been signed out. Sign in again.'),
+      gone: t('这篇已经不在云端了。', 'This essay is no longer in the cloud.')
+    }[code] ?? t('没有完成，请稍后再试。', 'That didn’t work. Try again later.');
+  }
+
+  function syncState({ code, at, large }) {
+    const time = at ? new Date(at).toLocaleTimeString(t('zh-CN', 'en-US'), { hour: '2-digit', minute: '2-digit' }) : '';
+    const text = {
+      done: t(`已同步，${time} 完成。`, `Up to date as of ${time}.`),
+      syncing: t('正在同步…', 'Syncing…'),
+      full: t('云端空间已满。新内容只保存在这个浏览器里，删除一些旧作文后会继续同步。', 'Your cloud space is full. New work is saved in this browser only, until you delete some older essays.'),
+      update: t('有一篇来自更新的版本。请刷新页面后再同步。', 'One essay comes from a newer version. Reload the page to sync it.'),
+      blocked: t('其他标签页改过作文。请刷新页面后再同步。', 'Another tab changed your essays. Reload the page to sync.'),
+      ended: t('云端的内容已取回，不再上传新内容。', 'Everything in the cloud is here. Nothing new is uploaded.'),
+      waiting: t('等待同步…', 'Waiting to sync…')
+    }[code] ?? problem(code);
+    return text + (large ? t(` 有 ${large} 篇太长，只保存在这个浏览器里。`, ` ${large} too long to sync, saved in this browser only.`) : '');
+  }
+
+  // Shown only to accounts with Pro, or within 30 days of it ending.
+  function syncSection(account) {
+    const sync = getSync();
+    if (!sync || !account.pro) return [];
+    const ended = account.pro <= Date.now();
+    const act = async (task, done) => {
+      if (busy) return;
+      busy = true;
+      status.textContent = t('请稍候…', 'One moment…');
+      const code = await task();
+      busy = false;
+      if (!dialog.isConnected) return;
+      if (code) status.textContent = problem(code);
+      else done();
+    };
+    const again = () => showAccount(account);
+    const heading = element('h3', t('跨设备同步', 'Sync across devices'));
+    const actions = element('div', '', 'account-actions');
+    const nodes = [heading];
+    if (ended) nodes.push(element('p', t(`Pro 已于${day(account.pro)}结束。云端副本保留到${day(account.pro + KEEP)}，之后删除。这个浏览器里的作文不受影响。`,
+      `Pro ended on ${day(account.pro)}. Your cloud copy stays until ${day(account.pro + KEEP)} and is then deleted. Essays in this browser are not affected.`)));
+    if (!sync.on()) {
+      if (ended) return nodes;
+      const { essays, cards } = sync.counts();
+      nodes.push(element('p', t(`开启后，作文、批改和错题会存到你的账号，在其他已登录的设备上也能看到。这个浏览器会上传 ${essays} 篇作文和 ${cards} 条错题。`,
+        `Your essays, feedback and practice cards will be stored in your account and appear on your other signed-in devices. This browser will upload ${essays} essay${essays === 1 ? '' : 's'} and ${cards} practice card${cards === 1 ? '' : 's'}.`)));
+      actions.append(button(t('开启同步', 'Turn on sync'), () => act(() => sync.start(), again), 'primary'));
+      return [...nodes, actions];
+    }
+    nodes.push(element('p', syncState(sync.status()), 'sync-state'));
+    actions.append(
+      button(t('立即同步', 'Sync now'), () => act(() => sync.run(), again), 'secondary'),
+      button(t('最近删除', 'Recently deleted'), () => act(async () => {
+        const items = await sync.deleted();
+        if (!items) return 'offline';
+        showDeleted(account, items);
+      }, () => {})),
+      button(t('在这个浏览器关闭', 'Turn off here'), () => {
+        if (busy) return;
+        sync.off();
+        again();
+      }),
+      button(t('删除云端副本', 'Delete cloud copy'), () => {
+        if (busy || !window.confirm(t('立即删除云端的全部作文、批改和错题，包括「最近删除」？所有设备都会停止同步，各浏览器里的作文会保留。',
+          'Delete all essays, feedback and practice cards from the cloud now, including recently deleted ones? Every device stops syncing and keeps what is in its browser.'))) return;
+        act(() => sync.erase(), again);
+      }, 'danger'));
+    return [...nodes, actions];
+  }
+
+  function showDeleted(account, items) {
+    const list = element('ul', '', 'deleted');
+    for (const { id, title: name, text, until } of items) {
+      const row = element('li');
+      const label = element('span', name || text?.trim().split('\n', 1)[0].slice(0, 48) || t('未命名', 'Untitled'));
+      label.append(element('small', t(`保留到${day(until)}`, `Kept until ${day(until)}`)));
+      const restore = button(t('恢复', 'Recover'), async () => {
+        if (busy) return;
+        busy = restore.disabled = true;
+        const code = await getSync().recover(id);
+        busy = restore.disabled = false;
+        if (code) status.textContent = problem(code);
+        else {
+          row.remove();
+          status.textContent = t('已恢复到「我的作文」。', 'Recovered to My essays.');
+        }
+      }, 'secondary');
+      row.append(label, restore);
+      list.append(row);
+    }
+    const back = button(t('返回', 'Back'), () => { if (!busy) showAccount(account); });
+    show(t('最近删除', 'Recently deleted'),
+      items.length ? list : element('p', t('没有最近删除的作文。', 'Nothing was deleted recently.')), back);
+    back.focus();
+  }
+
+  function showAccount(account) {
+    const { email, credits = [] } = account;
     const signOut = async everywhere => {
       if (await request('signout', { everywhere })) {
         onChange(null);
@@ -169,25 +272,36 @@ export function openAccount(account, onChange) {
     actions.append(here, button(t('退出所有设备', 'Sign out everywhere'), () => signOut(true)));
     show(t('账号', 'Account'), element('p', t('已登录：', 'Signed in as ') + email, 'account-email'),
       ...credits.map(creditLine),
-      element('p', t('作文只在这个浏览器里，退出登录不会影响它们。', 'Your essays stay in this browser. Signing out doesn’t affect them.')),
-      actions, button(t('删除账号', 'Delete account'), () => confirmDelete({ email, credits }), 'danger'));
+      ...syncSection(account),
+      element('p', getSync()?.on() ? t('退出登录会停止同步，这个浏览器里的作文会留下。', 'Signing out stops syncing. Essays in this browser stay here.')
+        : t('作文只在这个浏览器里，退出登录不会影响它们。', 'Your essays stay in this browser. Signing out doesn’t affect them.')),
+      actions, exportLink(), button(t('删除账号', 'Delete account'), () => confirmDelete(account), 'danger'));
     here.focus();
   }
 
-  function confirmDelete({ email, credits }) {
+  function exportLink() {
+    const link = element('a', t('导出账号数据', 'Export account data'), 'account-export');
+    link.href = '/api/account/export';
+    link.download = '';
+    return link;
+  }
+
+  function confirmDelete(account) {
+    const { credits = [] } = account;
     const lost = credits.reduce((sum, grant) => sum + grant.left, 0);
     if (busy) return;
     const { label, input } = field(t('输入你的邮箱来确认', 'Type your email address to confirm'), 'email',
       { autocomplete: 'off', maxLength: 254 });
     const actions = element('div', '', 'account-actions');
     actions.append(submitButton(t('永久删除', 'Delete permanently'), 'danger'),
-      button(t('取消', 'Cancel'), () => { if (!busy) showAccount({ email, credits }); }));
+      button(t('取消', 'Cancel'), () => { if (!busy) showAccount(account); }));
     show(t('删除账号', 'Delete account'),
-      element('p', t('账号会立即删除，无法恢复。这个浏览器里的作文不会被删除。',
-        'Your account is deleted right away and can’t be recovered. Essays in this browser are not deleted.')),
+      element('p', t('账号和云端数据会立即删除，无法恢复。这个浏览器里的作文不会被删除。',
+        'Your account and everything stored in it are deleted right away and can’t be recovered. Essays in this browser are not deleted.')),
       ...(lost ? [element('p', t(`剩余的 ${lost} 次批改会一起作废。`, `You’ll also lose your ${lost} remaining review${lost === 1 ? '' : 's'}.`), 'error')] : []),
       form(async () => {
         if (await request('delete', { email: input.value })) {
+          getSync()?.off();
           onChange(null);
           dialog.close();
         }

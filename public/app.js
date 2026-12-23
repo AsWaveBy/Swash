@@ -2,7 +2,7 @@ import {
   MAX_BYTES, MAX_ISSUES, MAX_WORDS, PAID_BYTES, PAID_SINGLE, PAID_WORDS, creditsFor, inputError, wordCount
 } from './limits.js';
 import { newEssay, newLibrary, essayTitle } from './essay.js?v=1.4';
-import { openLibrary } from './library.js?v=1.4';
+import { openLibrary } from './library.js?v=1.4.9';
 import { receiveReview, editText, decide, undo, canUndo, canReopen, reopen } from './actions.js?v=1.4';
 import { levels, scenes } from './scenes.js';
 import { cardStatus } from './schedule.js';
@@ -40,6 +40,7 @@ let saveError = '';
 let quota = null;
 let checking = false;
 let account = { open: false, email: null };
+let sync = null;
 let toastTimer;
 let activeSourceStart = null;
 let reviewReadyState = null;
@@ -57,7 +58,21 @@ function renderSaveStatus() {
   const personal = current !== example;
   $('#saveError').textContent = personal ? saveError : '';
   $('#saveStatus').textContent = !personal ? t('本地示例', 'Local sample') : saveError ? t('未保存', 'Not saved')
-    : current?.text ? t('已保存在此浏览器', 'Saved in this browser') : t('仅在此浏览器保存', 'Saved here only');
+    : syncText() || (current?.text ? t('已保存在此浏览器', 'Saved in this browser') : t('仅在此浏览器保存', 'Saved here only'));
+  $('#privacySync').hidden = !syncing();
+}
+
+const syncing = () => Boolean(sync?.on() && account.email);
+function syncText() {
+  if (!syncing()) return '';
+  return {
+    waiting: t('已保存，等待同步', 'Saved, waiting to sync'),
+    syncing: t('正在同步…', 'Syncing…'),
+    done: t('已同步', 'Synced'),
+    offline: t('已保存，联网后同步', 'Saved, will sync when online'),
+    full: t('已保存，云端已满', 'Saved here, cloud is full'),
+    update: t('已保存，刷新页面后同步', 'Saved, reload to sync')
+  }[sync.status().code] ?? '';
 }
 
 const library = await openLibrary(message => {
@@ -77,7 +92,7 @@ function loadStyle(name) {
   if (!styles.has(name)) {
     const link = document.createElement('link');
     link.rel = 'stylesheet';
-    link.href = name + '.css?v=1.4';
+    link.href = name + (name === 'account' ? '.css?v=1.4.9' : '.css?v=1.4');
     styles.set(name, new Promise((resolve, reject) => {
       link.onload = () => resolve();
       link.onerror = () => {
@@ -95,7 +110,7 @@ function load(name) {
   if (!modules.get(name)) {
     // Retry a failed request with a fresh URL, then reuse the successful module.
     const retry = modules.has(name) ? '&retry=' + Date.now() : '';
-    const version = ['challenge', 'documents', 'export', 'backup', 'account'].includes(name) ? '1.4.8' : '1.4';
+    const version = ['challenge', 'documents', 'export', 'backup', 'account', 'sync'].includes(name) ? '1.4.9' : '1.4';
     modules.set(name, import('./' + name + '.js?v=' + version + retry).catch(error => {
       modules.set(name, null);
       throw error;
@@ -735,7 +750,7 @@ function selectEssay(doc) {
   editor.focus();
 }
 
-async function commitRemoval(next) {
+async function commitRemoval(next, removed) {
   // Only leave the old essay once the deletion has been verified on disk.
   if (document.body.inert) return;
   document.body.inert = true;
@@ -748,6 +763,7 @@ async function commitRemoval(next) {
     window.alert(saveError || t('未能确认删除结果，请先复制需要的内容，再刷新核对。', 'Could not confirm deletion. Copy any writing you want to keep before reloading.'));
     return;
   }
+  removed?.();
   updateCount();
   showDocument(activeEssay());
   editor.focus();
@@ -756,7 +772,10 @@ async function commitRemoval(next) {
 function removeEssay(doc, clear) {
   const count = cardsFor(doc).length;
   const verb = clear ? t('清空', 'Clear') : t('删除', 'Delete');
-  if (!window.confirm(t(
+  if (!window.confirm(syncing() ? t(
+    `确定${verb}「${essayTitle(doc)}」吗？原稿、改稿、批改反馈和关联的 ${count} 条错题会从你的所有设备移除。30 天内可以在「账号」里恢复。`,
+    `${verb} “${essayTitle(doc)}”? This removes the original, current draft, review and all linked practice cards (${count}) from all your devices. You can recover it in Account for 30 days.`
+  ) : t(
     `确定${verb}「${essayTitle(doc)}」吗？原稿、改稿、批改反馈和关联的 ${count} 条错题都会移除，无法恢复。`,
     `${verb} “${essayTitle(doc)}”? This permanently removes the original, current draft, review and all linked practice cards (${count}).`
   ))) return;
@@ -765,7 +784,7 @@ function removeEssay(doc, clear) {
   // A new identity prevents a pending review from recreating deleted work.
   if (clear || !essays.length) essays.unshift(newEssay());
   const activeId = doc === current ? essays[0].id : current.id;
-  commitRemoval({ ...state, activeId, cards, essays });
+  commitRemoval({ ...state, activeId, cards, essays }, () => sync?.removed(doc.id));
 }
 
 function recentEssays() {
@@ -828,7 +847,11 @@ $('#openChallenge').addEventListener('click', () => openFeature('challenge', ({ 
 }, 'prompts'));
 $('#clearDraft').addEventListener('click', () => removeEssay(current, true));
 $('#erase').addEventListener('click', () => {
-  if (!window.confirm(t('清除这个浏览器里的全部作文、原稿、改稿、反馈和错题？清除后无法恢复，批改额度不会重置。', 'Permanently erase all essays, drafts, reviews and practice cards in this browser? This cannot be undone. Your review quota will not reset.'))) return;
+  if (!window.confirm(syncing()
+    ? t('清除这个浏览器里的全部作文、原稿、改稿、反馈和错题？这个浏览器会停止同步，云端副本和其他设备不受影响。', 'Erase all essays, drafts, reviews and practice cards in this browser? This browser stops syncing. Your cloud copy and other devices keep everything.')
+    : t('清除这个浏览器里的全部作文、原稿、改稿、反馈和错题？清除后无法恢复，批改额度不会重置。', 'Permanently erase all essays, drafts, reviews and practice cards in this browser? This cannot be undone. Your review quota will not reset.'))) return;
+  // Stop first, so that emptying this browser can never look like deleting everywhere.
+  sync?.off();
   commitRemoval(newLibrary());
 });
 
@@ -879,7 +902,7 @@ const openAccount = () => openFeature('account', feature => feature.openAccount(
   await refreshAccount();
   resumeReview().catch(() => {});
   return account;
-}), 'account');
+}, () => sync), 'account');
 $('#accountButton').addEventListener('click', openAccount);
 
 for (const close of document.querySelectorAll('[data-close]')) {
@@ -1195,8 +1218,8 @@ async function followReview(first) {
   if (present && data?.state === 'done') {
     received = receiveReview(doc, data.text, version, data.issues, data.overview);
     if (!received) doc.note = errors.invalid_result;
-  } else if (present && !(task.resumed && data?.state === 'none')) {
-    // For a resumed review, "none" means another tab has already collected it.
+  } else if (present && !(data?.state === 'none' && (task.resumed || syncing()))) {
+    // Another tab, or another device in sync, has already collected it.
     doc.note = data?.state === 'failed' ? paidNote(data.code) : errors.paid_lost;
   }
   const saved = await endReview(doc, version);
@@ -1247,12 +1270,53 @@ async function refreshAccount() {
     const { ok, data } = await request('/api/account', {}, 12000);
     if (ok) account = data;
   } catch { /* Writing never depends on an account. */ }
+  await setupSync();
   renderAccount();
   if (!current) return;
+  renderSaveStatus();
   renderStats();
   renderQuota();
   if (!current.review) renderReview();
 }
+
+// Loaded only for accounts that have Pro, or had it within the last 30 days.
+async function setupSync() {
+  if (sync || !account.email || !account.pro || account.pro + 30 * 86400000 <= Date.now()) return;
+  try {
+    const { createSync } = await load('sync');
+    if (sync) return;
+    sync = createSync({ library, request, onApplied, onStatus: renderSaveStatus, busy: () => Boolean(pending) || !account.email });
+    library.changed = () => sync.schedule();
+    sync.run();
+  } catch { /* Everything is saved in this browser. The next visit tries again. */ }
+}
+
+// Another device's work has arrived. Leave the cursor and scroll position alone.
+function onApplied({ copies }) {
+  updateCount();
+  if ($('#library').open) renderLibrary?.();
+  refreshNotebook?.();
+  if (copies.length) {
+    const name = copies[0].title.replace(/（另一份）$| \(other version\)$/, '');
+    notify(t(`「${name}」在两台设备上都改过，两份都保留了。`, `“${name}” was changed on two devices. Both versions were kept.`));
+  }
+  if (current === example) return;
+  if (!state.essays.includes(current)) return showDocument(activeEssay());
+  if (editor.value !== current.text) {
+    const { selectionStart, selectionEnd, scrollTop } = editor;
+    editor.value = current.text;
+    editor.setSelectionRange(selectionStart, selectionEnd);
+    editor.scrollTop = scrollTop;
+  }
+  $('#scene').value = current.scene || 'general';
+  $('#level').value = current.level || 'intermediate';
+  renderDraft();
+  renderSaveStatus();
+}
+
+document.addEventListener('visibilitychange', () => { if (!document.hidden) sync?.run(); });
+window.addEventListener('online', () => sync?.run());
+setInterval(() => { if (!document.hidden) sync?.run(); }, 60000);
 
 async function reviewDraft(event) {
   if (event.detail > 1 || pending || checking || current === example) return;
