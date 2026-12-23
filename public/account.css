@@ -89,6 +89,45 @@
   font-weight: 600;
 }
 
+#account .account-links {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 20px;
+}
+
+#account .account-links a {
+  padding-inline: 0;
+}
+
+#account .offer ~ .note,
+#account .account-links ~ .note {
+  margin-block: 12px;
+}
+
+#account .offer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-block: 16px;
+}
+
+#account .offer p {
+  margin: 0;
+}
+
+#account .offer button {
+  flex: none;
+}
+
+@media (max-width: 420px) {
+  #account .offer {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 8px;
+  }
+}
+
 #account .deleted {
   display: grid;
   gap: 12px;

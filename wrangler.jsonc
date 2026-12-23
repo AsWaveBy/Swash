@@ -32,7 +32,7 @@
     { "tag": "v1", "new_sqlite_classes": ["ReviewQuota"] },
     { "tag": "v2", "new_sqlite_classes": ["PaidReview"] }
   ],
-  // Keep REVIEW_PROVIDER, REVIEW_MODEL, REVIEW_REASONING, PAID_REVIEW_* and ACCOUNTS as set in the dashboard. Never list them below.
+  // Keep REVIEW_PROVIDER, REVIEW_MODEL, REVIEW_REASONING, PAID_REVIEW_*, ACCOUNTS, CHECKOUT, PADDLE_* and PAST_DUE_DAYS as set in the dashboard. Never list them below.
   "keep_vars": true,
   "vars": {
     "REVIEW_ENABLED": "false",

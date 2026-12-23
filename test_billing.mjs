@@ -1,0 +1,529 @@
+// Checkout, notifications and the ledger. Real SQLite and real signatures, a pretend provider, no network.
+// Numbers in brackets refer to the sandbox test matrix.
+import assert from 'node:assert/strict';
+import { createHash, createHmac } from 'node:crypto';
+import { reserve, settle } from './credits.js';
+import { addMonths } from './ledger.js';
+import { creditsFor } from './public/limits.js';
+import { memoryD1 } from './test_d1.mjs';
+import worker from './worker.js';
+
+const MINUTE = 60000;
+const DAY = 86400000;
+const SECRET = 'pdl_ntfset_test_secret';
+const PRO = 'pri_' + 'a'.repeat(26);
+const PACK = 'pri_' + 'b'.repeat(26);
+let now = Date.UTC(2027, 0, 15, 12);
+Date.now = () => now;
+const iso = (time, micros = '') => new Date(time).toISOString().replace('Z', micros + 'Z');
+let count = 0;
+const make = prefix => prefix + '_' + String(++count).padStart(26, '0');
+
+function shop(settings = {}) {
+  const { db, DB } = memoryD1();
+  const mail = [];
+  const env = { DB, EMAIL: { send: async message => { mail.push(message); } }, ACCOUNTS: 'on', ACCOUNT_SECRET: 'x'.repeat(32), ACCOUNT_TESTERS: 'ann@example.com, ben@example.com',
+    CHECKOUT: 'testers', PADDLE_API_KEY: 'pdl_sdbx_apikey_1', PADDLE_WEBHOOK_SECRET: SECRET, PADDLE_CLIENT_TOKEN: 'test_abc123', PADDLE_PRICE_PRO: PRO, PADDLE_PRICE_PACK: PACK, ...settings };
+  const cookies = {};
+  for (const name of ['ann', 'ben', 'zoe']) {
+    const token = createHash('sha256').update(name).digest('hex');
+    db.prepare('INSERT INTO users (id, email, created_at) VALUES (?, ?, ?)').run(name, name + '@example.com', now);
+    db.prepare('INSERT INTO sessions VALUES (?, ?, ?, ?)').run(createHash('sha256').update(token).digest('hex'), name, now, now + 4000 * DAY);
+    cookies[name] = '__Host-swash-session=' + token;
+  }
+  // The provider: remembers orders, and answers as its documentation describes.
+  const orders = new Map();
+  const calls = [];
+  const provider = { down: false };
+  globalThis.fetch = async (url, init) => {
+    const path = url.replace('https://sandbox-api.paddle.com', '');
+    assert.ok(path.startsWith('/'), 'only the sandbox is ever called: ' + url);
+    assert.equal(init.headers.authorization, 'Bearer pdl_sdbx_apikey_1');
+    const body = init.body && JSON.parse(init.body);
+    calls.push([init.method, path, body]);
+    if (provider.down) throw new Error('down');
+    const reply = (data, status = 200) => Response.json(data.code ? { error: data } : { data }, { status });
+    if (path === '/transactions') {
+      const order = { id: make('txn'), status: 'draft', custom_data: body.custom_data, items: [{ price: { id: body.items[0].price_id }, quantity: 1 }] };
+      orders.set(order.id, order);
+      return reply(order, 201);
+    }
+    const [, order] = path.match(/^\/transactions\/(\w+)$/) ?? [];
+    if (order) return orders.has(order) ? reply(orders.get(order)) : reply({ code: 'not_found' }, 404);
+    if (/portal-sessions$/.test(path)) {
+      const page = action => 'https://sandbox-customer-portal.paddle.com/cpl_1?action=' + action;
+      return reply({ urls: { general: { overview: page('overview') }, subscriptions: (body.subscription_ids ?? []).map(id => ({ id,
+        cancel_subscription: page('cancel_subscription'), update_subscription_payment_method: page('card') })) } }, 201);
+    }
+    if (/^\/subscriptions\/\w+\/cancel$/.test(path)) return reply({ id: path.split('/')[2], status: 'canceled' });
+    throw new Error('unexpected ' + path);
+  };
+  const call = async (name, method, path, body, headers = {}) => {
+    const response = await worker.fetch(new Request('https://swash.test' + path, { method, body: body && JSON.stringify(body),
+      headers: { ...(name && { cookie: cookies[name] }), origin: 'https://swash.test', 'content-type': 'application/json', ...headers } }), env);
+    return { status: response.status, headers: response.headers, ...(response.headers.get('content-type')?.includes('json') ? await response.json() : { text: await response.text() }) };
+  };
+  const deliver = async (event, { secret = SECRET, at = now, change = text => text, header } = {}) => {
+    const text = JSON.stringify(event);
+    const ts = Math.floor(at / 1000);
+    const h1 = createHmac('sha256', secret).update(`${ts}:${text}`).digest('hex');
+    const response = await worker.fetch(new Request('https://swash.test/api/billing/webhook', { method: 'POST', body: change(text),
+      headers: { 'content-type': 'application/json', 'paddle-signature': header ?? `ts=${ts};h1=${h1}` } }), env);
+    return response.status;
+  };
+  const all = (sql, ...args) => db.prepare(sql).all(...args).map(row => ({ ...row }));
+  return {
+    db, env, mail, orders, calls, provider, call, deliver, all,
+    buy: (name, product) => call(name, 'POST', '/api/billing/checkout', { product }),
+    account: name => call(name, 'GET', '/api/account'),
+    left: async name => (await call(name, 'GET', '/api/account')).credits.map(item => [item.kind, item.left]),
+    issues: () => all('SELECT reason, subject FROM billing_issues WHERE resolved_at IS NULL ORDER BY created_at, reason'),
+    outcome: event => all('SELECT outcome FROM billing_events WHERE id = ?', event.event_id)[0]?.outcome,
+    spend: async (name, words = 100) => {
+      const id = crypto.randomUUID();
+      const result = await reserve(env, name, { id, words, credits: creditsFor(words) });
+      if (!result.code) await settle(env, id);
+      return result.code ?? 'ok';
+    }
+  };
+}
+
+// ---- Notifications with the fields the documentation lists.
+const event = (type, data, at = now) => ({ event_id: make('evt'), event_type: type, occurred_at: iso(at, '123'), notification_id: make('ntf'), data });
+const price = (id, amount) => ({ id, unit_price: { amount: String(amount), currency_code: 'USD' }, tax_mode: 'account_setting', quantity: { minimum: 1, maximum: 1 } });
+const items = product => [{ price: product === 'pro' ? price(PRO, 699) : price(PACK, 990), quantity: 1, proration: null }];
+function transaction(type, { id = make('txn'), user, product = 'pack', subscription = null, period = null, origin = 'api', status = 'completed', tax = 58, at = now, customer = 'ctm_1', ...rest }) {
+  const amount = product === 'pro' ? 699 : 990;
+  return event(type, { id, status, origin, customer_id: customer, custom_data: user === undefined ? null : { user_id: user }, subscription_id: subscription, currency_code: 'USD',
+    collection_mode: 'automatic', items: items(product), billing_period: period && { starts_at: iso(period[0]), ends_at: iso(period[1]) }, billed_at: iso(at - 1000),
+    details: { totals: { subtotal: String(amount), discount: '0', tax: String(tax), total: String(amount + tax), fee: status === 'completed' ? '88' : null } },
+    payments: [{ method_details: { type: 'card', card: { last4: '4242', cardholder_name: 'Private Name' } } }], ...rest }, at);
+}
+const subscription = (type, { id, user, status = 'active', period, transaction: order, change = null, at = now, started = period?.[0] ?? now }) => event(type, {
+  id, status, customer_id: 'ctm_1', custom_data: user === undefined ? null : { user_id: user }, items: items('pro'), currency_code: 'USD',
+  current_billing_period: period ? { starts_at: iso(period[0]), ends_at: iso(period[1]) } : null, next_billed_at: status === 'active' && !change ? iso(period[1]) : null,
+  scheduled_change: change, started_at: iso(started), created_at: iso(started), canceled_at: status === 'canceled' ? iso(at) : null, ...(order && { transaction_id: order }) }, at);
+const adjustment = (type, { id = make('adj'), order, sub = null, action = 'refund', status = 'pending_approval', total, tax = 58, at = now, kind = 'full', parts }) => event(type, {
+  id, transaction_id: order, subscription_id: sub, customer_id: 'ctm_1', action, status, type: kind, currency_code: 'USD', items: [{ type: parts ?? kind }], created_at: iso(at),
+  totals: { subtotal: String(total - tax), tax: String(tax), total: String(total), fee: '0', retained_fee: '88', earnings: '0', currency_code: 'USD' },
+  payout_totals: { chargeback_fee: { amount: action === 'chargeback' ? '1500' : '0' } } }, at);
+
+const month = start => [start, addMonths(start, 1)];
+// A whole first purchase of Pro, as the provider reports it.
+async function subscribe(site, name, { at = now } = {}) {
+  const { order } = await site.buy(name, 'pro');
+  assert.ok(order, 'an order was made');
+  const sub = make('sub');
+  const period = month(at);
+  const created = subscription('subscription.created', { id: sub, user: name, period, transaction: order, at });
+  const paid = transaction('transaction.completed', { id: order, user: name, product: 'pro', subscription: sub, period, at });
+  assert.deepEqual([await site.deliver(created), await site.deliver(paid)], [200, 200]);
+  site.orders.get(order).status = 'completed';
+  return { order, sub, period, created, paid };
+}
+async function buyPack(site, name, { at = now } = {}) {
+  const { order } = await site.buy(name, 'pack');
+  const paid = transaction('transaction.completed', { id: order, user: name, at });
+  assert.equal(await site.deliver(paid), 200);
+  site.orders.get(order).status = 'completed';
+  return { order, paid };
+}
+
+// [1] Pro: 40 credits, once, whatever is repeated. The page's word counts for nothing.
+{
+  const site = shop();
+  const started = await site.buy('ann', 'pro');
+  assert.deepEqual([started.status, started.email, site.calls[0]], [200, 'ann@example.com',
+    ['POST', '/transactions', { items: [{ price_id: PRO, quantity: 1 }], collection_mode: 'automatic', custom_data: { user_id: 'ann' } }]]);
+  assert.deepEqual([await site.left('ann'), (await site.call('ann', 'GET', '/api/billing/order?id=' + started.order)).state], [[], 'waiting'], 'nothing before the notification');
+  const { order, created, paid, period } = await subscribe(site, 'ann');
+  assert.equal(order, started.order, 'an unfinished order is used again');
+  assert.deepEqual(await site.left('ann'), [['pro', 40]]);
+  assert.equal((await site.call('ann', 'GET', '/api/billing/order?id=' + order)).state, 'done');
+  assert.equal((await site.call('ben', 'GET', '/api/billing/order?id=' + order)).status, 404, 'orders are private');
+  const account = await site.account('ann');
+  assert.deepEqual([account.plan, account.pro > now, account.credits[0].until], [{ status: 'active', renewsAt: period[1], cancelAt: null }, true, period[1]]);
+  await site.spend('ann');
+  for (let i = 0; i < 3; i++) assert.deepEqual([await site.deliver(paid), await site.deliver(created)], [200, 200]);
+  await Promise.all([1, 2, 3].map(() => site.deliver({ ...paid, event_id: make('evt') })));
+  assert.deepEqual([await site.left('ann'), site.all('SELECT count(*) AS n FROM grants')[0].n], [[['pro', 39]], 1]);
+  const [row] = site.all('SELECT * FROM payments');
+  assert.deepEqual([row.user_id, row.product, row.status, row.subtotal, row.tax, row.total, row.fee, row.currency, row.internal, row.customer_id], ['ann', 'pro', 'completed', 699, 58, 757, 88, 'USD', 1, 'ctm_1']);
+  const stored = JSON.stringify(['payments', 'billing_events', 'subscriptions', 'grants'].map(name => site.all('SELECT * FROM ' + name)));
+  assert.ok(!stored.includes('4242') && !stored.includes('Private Name'), 'no card details are kept');
+  assert.deepEqual([site.issues(), site.mail.length], [[], 0]);
+}
+
+// [2] Packs stack. Each lasts 12 months, and the one that ends first is used first.
+{
+  const site = shop();
+  await buyPack(site, 'ann');
+  const first = now;
+  now += 40 * DAY;
+  const { paid } = await buyPack(site, 'ann');
+  await site.deliver(paid);
+  const { credits } = await site.account('ann');
+  assert.deepEqual(credits.map(item => [item.kind, item.total, item.left, item.until]), [['pack', 30, 30, addMonths(first - 1000, 12)], ['pack', 30, 30, addMonths(now - 1000, 12)]]);
+  for (let i = 0; i < 31; i++) assert.equal(await site.spend('ann'), 'ok');
+  assert.deepEqual(await site.left('ann'), [['pack', 0], ['pack', 29]]);
+  now = addMonths(now, 12) + DAY;
+  assert.deepEqual([await site.left('ann'), await site.spend('ann')], [[], 'no_credits'], 'a year later it is over');
+}
+
+// [3] Pro goes first, then packs. Canceling keeps Pro to the end of the period, and packs beyond it.
+{
+  const site = shop();
+  await buyPack(site, 'ann');
+  now += MINUTE;
+  const { sub, period } = await subscribe(site, 'ann');
+  await site.spend('ann');
+  assert.deepEqual(await site.left('ann'), [['pro', 39], ['pack', 30]]);
+  now += 3 * DAY;
+  await site.deliver(subscription('subscription.updated', { id: sub, user: 'ann', period, change: { action: 'cancel', effective_at: iso(period[1]) } }));
+  assert.deepEqual([(await site.account('ann')).plan, await site.left('ann')], [{ status: 'active', renewsAt: null, cancelAt: period[1] }, [['pro', 39], ['pack', 30]]]);
+  assert.equal((await site.buy('ann', 'pro')).code, 'has_pro', 'it can be resumed on the billing page instead');
+  for (let i = 0; i < 39; i++) { now += 1000; await site.spend('ann'); }
+  now += DAY;
+  await site.spend('ann');
+  assert.deepEqual(await site.left('ann'), [['pro', 0], ['pack', 29]]);
+  now = period[1] + MINUTE;
+  assert.equal((await site.account('ann')).pro, period[1], 'no extra day once it is canceled');
+  await site.deliver(subscription('subscription.canceled', { id: sub, user: 'ann', status: 'canceled' }));
+  const account = await site.account('ann');
+  assert.deepEqual([account.plan, account.pro, account.credits.map(item => [item.kind, item.left]), await site.spend('ann')], [undefined, period[1], [['pack', 29]], 'ok']);
+  assert.equal((await site.buy('ann', 'pro')).status, 200, 'Pro can be bought again');
+
+  // Canceled at once from the dashboard, without a refund: what was paid for stays.
+  const { sub: other, period: rest } = await subscribe(site, 'ben');
+  now += DAY;
+  await site.deliver(subscription('subscription.canceled', { id: other, user: 'ben', status: 'canceled' }));
+  assert.deepEqual([await site.left('ben'), (await site.account('ben')).pro], [[['pro', 40]], rest[1]]);
+}
+
+// [4] A declined card or failed 3DS grants nothing, and the same order can still be paid.
+{
+  const site = shop();
+  const { order } = await site.buy('ann', 'pro');
+  site.orders.get(order).status = 'ready';
+  await site.deliver(transaction('transaction.payment_failed', { id: order, user: 'ann', product: 'pro', status: 'ready' }));
+  assert.deepEqual([await site.left('ann'), site.all('SELECT status, failed_at FROM payments'), site.issues()], [[], [{ status: 'open', failed_at: now }], []]);
+  assert.equal((await site.call('ann', 'GET', '/api/billing/order?id=' + order)).state, 'waiting');
+  now += MINUTE;
+  assert.equal((await subscribe(site, 'ann')).order, order);
+  assert.deepEqual(await site.left('ann'), [['pro', 40]]);
+}
+
+// [5] A renewal starts again at 40. A failed one grants nothing, and what else happens is a setting.
+{
+  const site = shop();
+  const { sub, period } = await subscribe(site, 'ann');
+  for (let i = 0; i < 7; i++) await site.spend('ann');
+  now = period[1] + 5 * MINUTE;
+  const second = month(period[1]);
+  assert.ok((await site.account('ann')).pro > now, 'no gap while the renewal is being charged');
+  await site.deliver(subscription('subscription.updated', { id: sub, user: 'ann', period: second, started: period[0] }));
+  assert.deepEqual(await site.left('ann'), [], 'a new period alone brings no credits');
+  await site.deliver(transaction('transaction.completed', { user: 'ann', product: 'pro', subscription: sub, period: second, origin: 'subscription_recurring' }));
+  assert.deepEqual(await site.left('ann'), [['pro', 40]], 'the 33 left over are gone');
+
+  now = second[1] + 5 * MINUTE;
+  const third = month(second[1]);
+  const renewal = make('txn');
+  await site.deliver(subscription('subscription.updated', { id: sub, user: 'ann', period: third, started: period[0] }));
+  await site.deliver(transaction('transaction.payment_failed', { id: renewal, user: 'ann', product: 'pro', subscription: sub, period: third, origin: 'subscription_recurring', status: 'past_due', at: now + 1 }));
+  await site.deliver(subscription('subscription.updated', { id: sub, user: 'ann', status: 'past_due', period: third, started: period[0], at: now + 2 }));
+  now += MINUTE;
+  const strict = await site.account('ann');
+  assert.deepEqual([strict.plan.status, strict.credits, strict.pro <= now], ['past_due', [], true], 'by default Pro stops at once');
+  assert.equal((await site.buy('ann', 'pro')).code, 'has_pro');
+  site.env.PAST_DUE_DAYS = '7';
+  now += 6 * DAY;
+  const lenient = await site.account('ann');
+  assert.deepEqual([lenient.pro > now, lenient.credits], [true, []], 'with a grace period sync goes on, without new credits');
+  now += 2 * DAY;
+  assert.ok((await site.account('ann')).pro <= now);
+  // The card works again: the same transaction completes.
+  await site.deliver(transaction('transaction.completed', { id: renewal, user: 'ann', product: 'pro', subscription: sub, period: third, origin: 'subscription_recurring' }));
+  await site.deliver(subscription('subscription.updated', { id: sub, user: 'ann', period: third, started: period[0], at: now + 1 }));
+  const back = await site.account('ann');
+  assert.deepEqual([back.plan.status, back.credits.map(item => [item.left, item.until]), back.pro > now], ['active', [[40, third[1]]], true]);
+  assert.equal(site.all('SELECT past_due_at FROM subscriptions')[0].past_due_at, null);
+  assert.deepEqual(site.issues(), []);
+
+  // Brought forward to test renewals: the old period ends when the new one starts.
+  const early = month(now + DAY);
+  now = early[0] + MINUTE;
+  await site.deliver(transaction('transaction.completed', { user: 'ann', product: 'pro', subscription: sub, period: early, origin: 'subscription_recurring' }));
+  assert.deepEqual(await site.left('ann'), [['pro', 40]]);
+}
+
+// [6] A full refund ends the credits at once and stops the plan. The ledger keeps every amount.
+{
+  const site = shop();
+  const { order, sub } = await subscribe(site, 'ann');
+  const pack = await buyPack(site, 'ann');
+  now += 2 * DAY;
+  await site.spend('ann');
+  const refund = make('adj');
+  await site.deliver(adjustment('adjustment.created', { id: refund, order, sub, total: 757 }));
+  assert.deepEqual([await site.left('ann'), (await site.account('ann')).pro], [[['pack', 30]], now], 'it ends when the refund is requested');
+  assert.ok(!site.calls.some(([, path]) => path.includes('/cancel')), 'the plan is only stopped once the refund is approved');
+  now += 10 * MINUTE;
+  await site.deliver(adjustment('adjustment.updated', { id: refund, order, sub, total: 757, status: 'approved' }));
+  assert.deepEqual(site.calls.at(-1), ['POST', `/subscriptions/${sub}/cancel`, { effective_from: 'immediately' }]);
+  await site.deliver(subscription('subscription.canceled', { id: sub, user: 'ann', status: 'canceled' }));
+  assert.equal((await site.account('ann')).pro, now - 10 * MINUTE);
+  await site.deliver(adjustment('adjustment.created', { order: pack.order, total: 1048, status: 'approved' }));
+  assert.deepEqual([await site.left('ann'), await site.spend('ann'), site.issues()], [[], 'no_credits', []]);
+  assert.deepEqual(site.all('SELECT payment_id, action, status, total, tax, retained_fee, currency FROM adjustments ORDER BY total'), [
+    { payment_id: order, action: 'refund', status: 'approved', total: 757, tax: 58, retained_fee: 88, currency: 'USD' },
+    { payment_id: pack.order, action: 'refund', status: 'approved', total: 1048, tax: 58, retained_fee: 88, currency: 'USD' }]);
+  const file = await site.call('ann', 'GET', '/api/account/export');
+  assert.deepEqual(file.payments.map(item => [item.product, item.total, item.refunded]), [['pro', 7.57, 7.57], ['pack', 10.48, 10.48]]);
+  assert.equal((await site.buy('ann', 'pro')).status, 200);
+}
+{
+  // Rejected: the credits come back, and someone is told. Partial: nothing ends. Tax only: nothing to look at.
+  const site = shop();
+  const { order } = await buyPack(site, 'ann');
+  const refund = make('adj');
+  await site.deliver(adjustment('adjustment.created', { id: refund, order, total: 1048 }));
+  assert.deepEqual(await site.left('ann'), []);
+  now += MINUTE;
+  await site.deliver(adjustment('adjustment.updated', { id: refund, order, total: 1048, status: 'rejected' }));
+  assert.deepEqual([await site.left('ann'), site.issues()], [[['pack', 30]], [{ reason: 'refund_rejected', subject: order }]]);
+  await site.deliver(adjustment('adjustment.created', { order, total: 58, tax: 58, status: 'approved', kind: 'partial', parts: 'tax' }));
+  assert.equal(site.issues().length, 1);
+  await site.deliver(adjustment('adjustment.created', { order, total: 300, tax: 0, status: 'approved', kind: 'partial' }));
+  assert.deepEqual([await site.left('ann'), site.issues().map(item => item.reason)], [[['pack', 30]], ['partial_refund', 'refund_rejected']]);
+  // The rest follows. Together they are the whole payment.
+  await site.deliver(adjustment('adjustment.created', { order, total: 690, tax: 0, status: 'approved', kind: 'partial' }));
+  assert.deepEqual(await site.left('ann'), []);
+}
+{
+  // The refund arrives before the payment. A chargeback also marks the account, and winning it gives the credits back.
+  const site = shop();
+  const { order } = await site.buy('ann', 'pack');
+  await site.deliver(adjustment('adjustment.created', { order, total: 1048, status: 'approved', at: now + 1000 }));
+  await site.deliver(transaction('transaction.completed', { id: order, user: 'ann' }));
+  assert.deepEqual(await site.left('ann'), []);
+  site.orders.get(order).status = 'completed';
+  const other = await buyPack(site, 'ann');
+  await site.deliver(adjustment('adjustment.created', { order: other.order, action: 'chargeback', total: 1048, status: 'approved' }));
+  assert.deepEqual([await site.left('ann'), site.all("SELECT disputed_at FROM users WHERE id = 'ann'")[0].disputed_at, site.issues()], [[], now, [{ reason: 'chargeback', subject: other.order }]]);
+  assert.equal(site.all("SELECT chargeback_fee FROM adjustments WHERE action = 'chargeback'")[0].chargeback_fee, 1500);
+  assert.deepEqual([site.mail.length, site.mail[0].to, /chargeback/.test(site.mail[0].text), site.mail[0].text.includes('@example.com')], [1, 'hello@aswaveby.com', true, false]);
+  await site.deliver(adjustment('adjustment.created', { order: other.order, action: 'chargeback_reverse', total: 1048, status: 'approved' }));
+  assert.deepEqual(await site.left('ann'), [['pack', 30]]);
+}
+{
+  // The refunded plan cannot be stopped automatically: a person is told. A refund for an old period stops nothing.
+  const site = shop();
+  const { order, sub, period } = await subscribe(site, 'ann');
+  site.provider.down = true;
+  await site.deliver(adjustment('adjustment.created', { order, sub, total: 757, status: 'approved' }));
+  assert.deepEqual(site.issues(), [{ reason: 'cancel_failed', subject: sub }]);
+  const later = shop();
+  const plan = await subscribe(later, 'ann');
+  now = plan.period[1] + MINUTE;
+  await later.deliver(transaction('transaction.completed', { user: 'ann', product: 'pro', subscription: plan.sub, period: month(plan.period[1]), origin: 'subscription_recurring' }));
+  await later.deliver(adjustment('adjustment.created', { order: plan.order, sub: plan.sub, total: 757, status: 'approved' }));
+  assert.deepEqual([await later.left('ann'), later.calls.some(([, path]) => path.includes('/cancel'))], [[['pro', 40]], false]);
+  assert.ok(period);
+}
+
+// [7] The email typed at checkout does not matter. A payment that names nobody we know waits for a person.
+{
+  const site = shop();
+  const { order } = await site.buy('ann', 'pack');
+  await site.deliver(transaction('transaction.completed', { id: order, user: 'ann', customer: 'ctm_of_someone_elses_email' }));
+  assert.deepEqual([await site.left('ann'), await site.left('zoe')], [[['pack', 30]], []]);
+  const stray = transaction('transaction.completed', { user: 'nobody' });
+  const empty = transaction('transaction.completed', {});
+  const mine = await site.buy('ben', 'pack');
+  const swapped = transaction('transaction.completed', { id: mine.order, user: 'zoe' });
+  for (const item of [stray, empty, swapped]) assert.equal(await site.deliver(item), 200, 'delivered, so it is not sent for ever');
+  assert.deepEqual(site.issues().sort((a, b) => a.subject < b.subject ? -1 : 1), [{ reason: 'unknown_user', subject: stray.data.id }, { reason: 'unknown_user', subject: empty.data.id },
+    { reason: 'user_mismatch', subject: mine.order }].sort((a, b) => a.subject < b.subject ? -1 : 1));
+  assert.deepEqual([await site.left('ben'), await site.left('zoe'), site.mail.length], [[], [], 3]);
+  assert.equal((await site.call('ben', 'GET', '/api/billing/order?id=' + mine.order)).state, 'review', 'the buyer is told it is being checked');
+  await site.deliver(stray);
+  assert.equal(site.mail.length, 3, 'one email per problem');
+  // Once the cause is fixed, delivering it again finishes the job.
+  site.db.prepare('INSERT INTO users (id, email, created_at) VALUES (?, ?, ?)').run('nobody', 'late@example.com', now);
+  await site.deliver(stray);
+  assert.deepEqual([site.issues().length, site.all("SELECT credits FROM grants WHERE user_id = 'nobody'"), site.outcome(stray)], [2, [{ credits: 30 }], 'applied']);
+}
+
+// Only our two prices, one of each, for the full amount in US dollars. Tax may be added or included.
+{
+  const site = shop();
+  const base = () => transaction('transaction.completed', { user: 'ann' });
+  const totals = (subtotal, tax, discount = 0) => ({ totals: { subtotal: String(subtotal), tax: String(tax), discount: String(discount), total: String(subtotal + tax - discount), fee: '88' } });
+  for (const [change, reason] of [
+    [data => { data.items[0].price.id = 'pri_' + 'c'.repeat(26); }, 'unknown_price'],
+    [data => { data.items.push(data.items[0]); }, 'unknown_price'],
+    [data => { data.items[0].quantity = 2; data.details = totals(1980, 0); }, 'wrong_amount'],
+    [data => { data.currency_code = 'EUR'; }, 'wrong_amount'],
+    [data => { data.items[0].price.unit_price.amount = '100'; data.details = totals(100, 0); }, 'wrong_amount'],
+    [data => { data.items[0].price.unit_price.amount = '100'; }, 'wrong_amount'],
+    [data => { data.details = totals(990, 0, 500); }, 'wrong_amount'],
+    [data => { data.details = totals(100, 0); }, 'wrong_amount']
+  ]) {
+    const item = base();
+    change(item.data);
+    await site.deliver(item);
+    assert.deepEqual(site.issues().at(-1) && site.all('SELECT reason FROM billing_issues WHERE subject = ?', item.data.id), [{ reason }]);
+  }
+  assert.deepEqual([await site.left('ann'), site.mail.length], [[], 8]);
+  const included = base();
+  included.data.details = totals(900, 90);
+  await site.deliver(included);
+  const card = transaction('transaction.completed', { user: 'ann', product: 'pro', origin: 'subscription_payment_method_change' });
+  await site.deliver(card);
+  assert.deepEqual([await site.left('ann'), site.outcome(card), site.mail.length], [[['pack', 30]], 'ignored', 8]);
+}
+
+// [8] One plan per account, checkout for testers only, and nothing without signing in.
+{
+  const site = shop();
+  assert.equal((await site.buy(null, 'pro')).status, 401);
+  assert.deepEqual([(await site.buy('zoe', 'pro')).code, (await site.account('zoe')).checkout, (await site.account(null)).checkout], ['closed', undefined, undefined]);
+  assert.equal((await site.account('ann')).checkout, 'test_abc123');
+  assert.equal((await site.call('ann', 'POST', '/api/billing/checkout', { product: 'pro' }, { origin: 'https://evil.test' })).status, 403);
+  for (const body of [{ product: 'free' }, { product: 'constructor' }, {}]) assert.equal((await site.call('ann', 'POST', '/api/billing/checkout', body)).status, 400);
+  const tabs = await Promise.all([site.buy('ann', 'pro'), site.buy('ann', 'pro'), site.buy('ann', 'pro')]);
+  assert.equal(new Set(tabs.map(item => item.order)).size, 1, 'every tab gets the same order');
+  site.orders.get(tabs[0].order).status = 'completed';
+  assert.deepEqual([(await site.buy('ann', 'pro')).code, (await site.buy('ann', 'pack')).status], ['processing', 200], 'paid, but the notification is late');
+  await subscribe(site, 'ben');
+  assert.deepEqual([(await site.buy('ben', 'pro')).status, (await site.buy('ben', 'pro')).code, (await site.buy('ben', 'pack')).status], [409, 'has_pro', 200]);
+  // A second plan made some other way is paid for, so a person decides.
+  const extra = transaction('transaction.completed', { user: 'ben', product: 'pro', subscription: make('sub'), period: month(now), at: now + 1000 });
+  await site.deliver(extra);
+  assert.deepEqual([await site.left('ben'), site.issues()], [[['pro', 40]], [{ reason: 'duplicate_subscription', subject: extra.data.id }]]);
+  site.orders.delete((await site.buy('ben', 'pack')).order);
+  assert.equal((await site.buy('ben', 'pack')).status, 200, 'an order that vanished is replaced');
+  site.provider.down = true;
+  assert.deepEqual([(await site.buy('ben', 'pack')).status, (await site.buy('ann', 'pack')).code], [503, 'unavailable']);
+  for (const settings of [{ CHECKOUT: 'on' }, { CHECKOUT: undefined }, { PADDLE_API_KEY: 'pdl_live_apikey_1' }, { PADDLE_CLIENT_TOKEN: 'live_abc' }, { PADDLE_WEBHOOK_SECRET: '' }, { PADDLE_PRICE_PRO: '' }, { PADDLE_PRICE_PACK: PRO }]) {
+    const closed = shop(settings);
+    assert.deepEqual([(await closed.account('ann')).checkout, (await closed.buy('ann', 'pro')).code, closed.calls.length], [undefined, 'closed', 0], JSON.stringify(settings));
+  }
+}
+
+// [9] Out of order, repeated, forged or too old.
+{
+  const site = shop();
+  const { order } = await site.buy('ann', 'pro');
+  const sub = make('sub');
+  const period = month(now);
+  const list = [
+    subscription('subscription.created', { id: sub, user: 'ann', period, transaction: order, at: now }),
+    transaction('transaction.payment_failed', { id: order, user: 'ann', product: 'pro', status: 'ready', at: now - 5000 }),
+    transaction('transaction.completed', { id: order, user: 'ann', product: 'pro', subscription: sub, period, at: now + 1000 }),
+    subscription('subscription.updated', { id: sub, user: 'ann', period, change: { action: 'cancel', effective_at: iso(period[1]) }, at: now + 2000 }),
+    subscription('subscription.canceled', { id: sub, user: 'ann', status: 'canceled', at: now + 3000, started: period[0] })
+  ];
+  const finish = async (name, order2) => {
+    const other = shop();
+    // The orders of this account exist beforehand, as after a real checkout.
+    other.db.prepare("INSERT INTO payments (id, user_id, product, status, internal, created_at, version) VALUES (?, 'ann', 'pro', 'open', 1, ?, 0)").run(order, now);
+    for (const item of order2) assert.equal(await other.deliver(item), 200);
+    return JSON.stringify([other.all('SELECT status, renews_at, cancel_at, canceled_at FROM subscriptions'), other.all('SELECT status, total FROM payments'), other.all('SELECT kind, credits, starts_at, expires_at, revoked_at FROM grants'), other.issues()]);
+  };
+  const expected = await finish('in order', [list[1], list[0], ...list.slice(2)]);
+  assert.match(expected, /"canceled".*"completed".*"credits":40/);
+  let seed = 7;
+  const random = () => (seed = seed * 48271 % 2147483647) / 2147483647;
+  for (let round = 0; round < 60; round++) {
+    const mixed = [...list, ...list].map(item => [random(), item]).sort((a, b) => a[0] - b[0]).map(([, item]) => item);
+    assert.equal(await finish(round, mixed), expected, 'the end is the same in any order');
+  }
+  for (const item of [list[4], list[3], list[0]]) await site.deliver(item);
+  assert.deepEqual([site.outcome(list[4]), site.outcome(list[3]), site.outcome(list[0])], ['applied', 'stale', 'stale']);
+  assert.equal(site.all('SELECT status FROM subscriptions')[0].status, 'canceled', 'canceled stays canceled');
+
+  // Older news never replaces newer, and nothing revives a canceled plan.
+  const status = () => site.all("SELECT status, cancel_at IS NOT NULL AS ends FROM subscriptions WHERE id = ?", other)[0];
+  const other = make('sub');
+  const update = (at, extra = {}) => site.deliver(subscription('subscription.updated', { id: other, user: 'ben', period, at, ...extra }));
+  await update(now + 5000, { status: 'past_due' });
+  await update(now + 4000);
+  assert.deepEqual(status(), { status: 'past_due', ends: 0 });
+  await update(now + 6000, { change: { action: 'cancel', effective_at: iso(period[1]) } });
+  await update(now + 5500);
+  assert.deepEqual(status(), { status: 'active', ends: 1 });
+  await update(now + 7000, { status: 'canceled' });
+  await update(now + 8000);
+  assert.equal(status().status, 'canceled');
+
+  // A repeated event is not even looked at again. A second payment for one period adds nothing, and a person is told.
+  const pro = shop();
+  const plan = await subscribe(pro, 'ann');
+  const received = () => pro.all('SELECT received_at FROM billing_events WHERE id = ?', plan.paid.event_id)[0].received_at;
+  const first = received();
+  now += MINUTE;
+  await pro.deliver(plan.paid);
+  assert.equal(received(), first);
+  const again = transaction('transaction.completed', { user: 'ann', product: 'pro', subscription: plan.sub, period: plan.period });
+  await pro.deliver(again);
+  assert.deepEqual([await pro.left('ann'), pro.issues()], [[['pro', 40]], [{ reason: 'duplicate_period', subject: again.data.id }]]);
+
+  const forged = transaction('transaction.completed', { user: 'ann' });
+  for (const options of [{ secret: 'other' }, { at: now - 5 * MINUTE }, { at: now + 5 * MINUTE }, { change: text => text.replace('"990"', '"991"') }, { change: text => text + ' ' }, { header: '' }, { header: 'ts=1;h1=zz' }, { header: `ts=${Math.floor(now / 1000)}` }]) {
+    assert.equal(await site.deliver(forged, options), 401);
+  }
+  assert.deepEqual([site.outcome(forged), await site.left('ann')], [undefined, []]);
+  const text = JSON.stringify(forged);
+  const ts = Math.floor(now / 1000);
+  const good = createHmac('sha256', SECRET).update(`${ts}:${text}`).digest('hex');
+  assert.equal(await site.deliver(forged, { header: `ts=${ts};h1=${'0'.repeat(64)};h1=${good}` }), 200, 'either signature will do while a secret is replaced');
+  assert.equal(await site.deliver(event('customer.created', { id: 'ctm_1' })), 200);
+  // Nothing is confirmed until it is stored.
+  const { batch } = site.env.DB;
+  const next = transaction('transaction.completed', { user: 'ben' });
+  site.env.DB.batch = async () => { throw new Error('down'); };
+  assert.equal(await site.deliver(next), 503);
+  site.env.DB.batch = batch;
+  assert.deepEqual([await site.deliver(next), await site.left('ben')], [200, [['pack', 30]]]);
+}
+
+// [10] Long essays use two credits. A failed review uses none.
+{
+  const site = shop();
+  await buyPack(site, 'ann');
+  const used = async words => {
+    const before = (await site.left('ann'))[0][1];
+    assert.equal(await site.spend('ann', words), 'ok');
+    return before - (await site.left('ann'))[0][1];
+  };
+  assert.deepEqual([await used(1), await used(1500), await used(1501), await used(3000)], [1, 1, 2, 2]);
+  await reserve(site.env, 'ann', { id: 'fails', words: 3000, credits: 2 });
+  assert.equal((await site.left('ann'))[0][1], 22);
+  await settle(site.env, 'fails', 'unavailable');
+  assert.equal((await site.left('ann'))[0][1], 24);
+}
+
+// Billing pages open for customers even when checkout is closed. An account that still pays cannot be deleted.
+{
+  const site = shop();
+  assert.equal((await site.call('ann', 'GET', '/api/billing/portal')).status, 404);
+  const { sub, period } = await subscribe(site, 'ann');
+  site.env.CHECKOUT = 'off';
+  const go = async to => { const { status, headers } = await site.call('ann', 'GET', '/api/billing/portal' + to); return [status, headers.get('location')?.split('action=')[1]]; };
+  assert.deepEqual([await go(''), await go('?to=cancel'), await go('?to=card'), await go('?to=https://evil.test')], [[302, 'overview'], [302, 'cancel_subscription'], [302, 'card'], [302, 'overview']]);
+  assert.deepEqual(site.calls.at(-1), ['POST', '/customers/ctm_1/portal-sessions', { subscription_ids: [sub] }]);
+  assert.equal((await site.call(null, 'GET', '/api/billing/portal')).status, 401);
+  site.provider.down = true;
+  assert.equal((await site.call('ann', 'GET', '/api/billing/portal')).status, 503);
+  const remove = () => site.call('ann', 'POST', '/api/account/delete', { email: 'ann@example.com' });
+  assert.equal((await remove()).code, 'subscription_active');
+  await site.deliver(subscription('subscription.updated', { id: sub, user: 'ann', period, change: { action: 'cancel', effective_at: iso(period[1]) }, at: now + 1 }));
+  assert.equal((await remove()).status, 200);
+  await site.deliver(subscription('subscription.canceled', { id: sub, user: 'ann', status: 'canceled', at: now + 2 }));
+  assert.deepEqual([site.all('SELECT count(*) AS n FROM grants')[0].n, site.all('SELECT user_id, total FROM payments'), site.issues()], [0, [{ user_id: 'ann', total: 757 }], []], 'the ledger stays');
+  for (const [method, path, status] of [['GET', '/api/billing', 404], ['GET', '/api/billing/webhook', 405], ['POST', '/api/billing/order', 405], ['GET', '/api/billing/constructor', 404]]) assert.equal((await site.call('ben', method, path)).status, status, path);
+}
+
+console.log('Billing: ok');

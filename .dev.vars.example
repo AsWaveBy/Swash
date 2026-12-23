@@ -1,0 +1,11 @@
+# Copy to .dev.vars, which git ignores. Sandbox credentials only: live ones are refused.
+# See docs/ARCHITECTURE.md for the other settings.
+ACCOUNTS=testers
+ACCOUNT_SECRET=at_least_32_random_characters_here
+ACCOUNT_TESTERS=you@example.com
+CHECKOUT=testers
+PADDLE_API_KEY=
+PADDLE_WEBHOOK_SECRET=
+PADDLE_CLIENT_TOKEN=
+PADDLE_PRICE_PRO=
+PADDLE_PRICE_PACK=

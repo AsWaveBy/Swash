@@ -4,7 +4,8 @@ export const STALE = 15 * 60000; // far longer than any review takes
 const DAILY_RUNS = 60; // per account in 24 hours, failed ones included
 
 const LEFT = '(credits - (SELECT count(*) FROM spends WHERE grant_id = grants.id))';
-const OPEN = 'user_id = ?1 AND starts_at <= ?2 AND expires_at > ?2';
+// A refund or chargeback ends a grant early.
+const OPEN = 'user_id = ?1 AND starts_at <= ?2 AND coalesce(revoked_at, expires_at) > ?2';
 // The monthly plan first, then whichever pack ends soonest.
 const ORDER = "ORDER BY kind = 'pro' DESC, expires_at, id";
 
@@ -18,10 +19,22 @@ function recover(env, user, now) {
   ];
 }
 
+// Days that Pro features other than new credits keep working after a renewal could not be charged.
+function pastDueDays(env) {
+  const days = Number(env.PAST_DUE_DAYS ?? 0);
+  return Number.isInteger(days) && days >= 0 && days <= 30 ? days : 0;
+}
+
 // When Pro ends, or ended. null for an account that never had it.
+// A renewal is charged a little after the old period ends, so an active subscription is given a day.
 export async function proUntil(env, user) {
-  const row = await env.DB.prepare(`SELECT MAX(expires_at) AS until FROM grants
-    WHERE user_id = ?1 AND kind = 'pro' AND starts_at <= ?2`).bind(user, Date.now()).first();
+  const row = await env.DB.prepare(`SELECT MAX(CASE
+      WHEN g.revoked_at IS NOT NULL THEN g.revoked_at
+      WHEN s.status = 'active' AND s.cancel_at IS NULL THEN g.expires_at + ${DAY}
+      WHEN s.status = 'past_due' THEN MAX(g.expires_at, s.past_due_at + ?3)
+      ELSE g.expires_at END) AS until
+    FROM grants g LEFT JOIN subscriptions s ON s.id = g.subscription_id
+    WHERE g.user_id = ?1 AND g.kind = 'pro' AND g.starts_at <= ?2`).bind(user, Date.now(), pastDueDays(env) * DAY).first();
   return row?.until ?? null;
 }
 

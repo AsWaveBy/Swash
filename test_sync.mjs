@@ -36,9 +36,9 @@ function site() {
   const env = { DB, ACCOUNTS: 'on', ACCOUNT_SECRET: 'x'.repeat(32), EMAIL: {} };
   const account = (name, { pro = 30 * DAY } = {}) => {
     const token = createHash('sha256').update(name).digest('hex');
-    db.prepare('INSERT INTO users VALUES (?, ?, ?)').run(name, name + '@example.com', now);
+    db.prepare('INSERT INTO users (id, email, created_at) VALUES (?, ?, ?)').run(name, name + '@example.com', now);
     db.prepare('INSERT INTO sessions VALUES (?, ?, ?, ?)').run(createHash('sha256').update(token).digest('hex'), name, now, now + 900 * DAY);
-    if (pro) db.prepare("INSERT INTO grants VALUES (?, ?, 'pro', ?, 40, ?, ?)").run('g-' + name, name, 's-' + name, now, now + pro);
+    if (pro) db.prepare("INSERT INTO grants (id, user_id, kind, source, credits, starts_at, expires_at) VALUES (?, ?, 'pro', ?, 40, ?, ?)").run('g-' + name, name, 's-' + name, now, now + pro);
     return token;
   };
   const call = async (token, path, options = {}) => {
