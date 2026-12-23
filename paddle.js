@@ -16,7 +16,7 @@ export function productOf(env, price) {
   return price && [['pro', env.PADDLE_PRICE_PRO], ['pack', env.PADDLE_PRICE_PACK]].find(([, id]) => id === price)?.[0] || null;
 }
 
-const hasKey = env => /_sdbx/.test(env.PADDLE_API_KEY ?? '');
+export const hasKey = env => /_sdbx/.test(env.PADDLE_API_KEY ?? '');
 
 // Everything a purchase needs, or null.
 function settings(env) {

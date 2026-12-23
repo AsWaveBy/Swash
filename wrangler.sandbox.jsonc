@@ -19,6 +19,7 @@
   "d1_databases": [
     { "binding": "DB", "database_name": "swash-sandbox", "database_id": "53f05f67-1775-4296-aa28-d0e801343b39", "migrations_dir": "migrations" }
   ],
+  "triggers": { "crons": ["17 3 * * *"] },
   "send_email": [
     { "name": "EMAIL", "allowed_sender_addresses": ["login@swash.aswaveby.com"] }
   ],

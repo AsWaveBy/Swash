@@ -17,7 +17,7 @@
   "d1_databases": [
     { "binding": "DB", "database_name": "swash", "database_id": "cf4acb8f-8471-4019-b42c-2e06b68fd73c", "migrations_dir": "migrations" }
   ],
-  // Clears expired sign-ins, deleted essays after 30 days, and copies left 30 days after Pro ended.
+  // Clears expired sign-ins, deleted essays after 30 days, and copies left 30 days after Pro ended. Also looks for missed payment notifications.
   "triggers": { "crons": ["17 3 * * *"] },
   "send_email": [
     { "name": "EMAIL", "allowed_sender_addresses": ["login@swash.aswaveby.com"] }

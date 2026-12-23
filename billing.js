@@ -1,11 +1,13 @@
 // Buying, the billing pages and payment notifications. What the page says about a payment is never trusted.
 import { currentUser } from './account.js';
 import { json, readJson } from './http.js';
-import { applyEvent, currentPlan, openIssue } from './ledger.js';
-import { PRODUCTS, checkoutFor, isInternal, paddle, signed } from './paddle.js';
+import { EVENTS, applyEvent, currentPlan, openIssue } from './ledger.js';
+import { PRODUCTS, checkoutFor, hasKey, isInternal, paddle, signed } from './paddle.js';
 
 const EVENT_BYTES = 512 * 1024;
 const TEAM = 'hello@aswaveby.com';
+const HOUR = 3600000;
+const PAGE = 200;
 
 const openOrder = (env, user, product) => env.DB.prepare(`SELECT id FROM payments WHERE user_id = ?1 AND product = ?2 AND status = 'open'`)
   .bind(user, product).first();
@@ -79,13 +81,12 @@ async function portal(request, env, url) {
 }
 
 // Ids and reasons only. The details are in the provider's dashboard.
+const mail = (env, subject, lines) => env.EMAIL?.send({
+  to: TEAM, from: { email: 'login@swash.aswaveby.com', name: 'Swash' }, subject, text: [...lines, '', '处理办法见运维文档的「付款」一节。'].join('\n')
+});
+
 async function tell(env, issues) {
-  if (!issues.length) return;
-  await env.EMAIL?.send({
-    to: TEAM, from: { email: 'login@swash.aswaveby.com', name: 'Swash' },
-    subject: `Swash 付款待核查：${issues.map(issue => issue.reason).join('、')}`,
-    text: [...issues.map(issue => `${issue.reason}  ${issue.subject}`), '', '处理办法见运维文档的「付款」一节。'].join('\n')
-  });
+  if (issues.length) await mail(env, `Swash 付款待核查：${issues.map(issue => issue.reason).join('、')}`, issues.map(issue => `${issue.reason}  ${issue.subject}`));
 }
 
 async function stop(env, subscription) {
@@ -106,6 +107,41 @@ async function webhook(request, env, context) {
   if (context) context.waitUntil(after);
   else await after;
   return json({ received: true });
+}
+
+// Runs daily. Whatever the provider recorded but never got through to us is applied now, the same way as a notification.
+// Going back a week also covers days when this check could not run. The last hour is left to normal delivery.
+export async function checkEvents(env) {
+  if (!hasKey(env)) return;
+  const now = Date.now();
+  const list = `/events?event_type=${EVENTS.join(',')}&from=${new Date(now - 7 * 24 * HOUR).toISOString()}&to=${new Date(now - HOUR).toISOString()}&order_by=id[ASC]&per_page=${PAGE}`;
+  const missed = [];
+  let page;
+  let after = '';
+  do {
+    ({ data: page } = await paddle(env, 'GET', list + after));
+    if (!page) return tell(env, await openIssue(env, { reason: 'check_failed', subject: 'events' }));
+    const { results } = await env.DB.prepare('SELECT value FROM json_each(?1) WHERE value NOT IN (SELECT id FROM billing_events)')
+      .bind(JSON.stringify(page.map(event => event.event_id))).run();
+    const unknown = new Set(results.map(row => row.value));
+    missed.push(...page.filter(event => unknown.has(event.event_id)));
+    after = '&after=' + page.at(-1)?.event_id;
+  } while (page.length === PAGE);
+  await env.DB.prepare(`UPDATE billing_issues SET resolved_at = ?1 WHERE reason = 'check_failed' AND resolved_at IS NULL`).bind(now).run();
+
+  const added = [];
+  for (const event of missed) {
+    try {
+      const { issues, cancel } = await applyEvent(env, event);
+      added.push(`${event.event_type}  ${event.data.id}`);
+      await tell(env, issues);
+      if (cancel) await stop(env, cancel);
+    } catch {
+      // One that can't be handled must not hold up the others.
+      await tell(env, await openIssue(env, { reason: 'event_failed', subject: event.event_id }, event.event_id));
+    }
+  }
+  if (added.length) await mail(env, `Swash 付款：每日核对补上 ${added.length} 条漏掉的通知`, added);
 }
 
 export async function billingApi(request, env, url, context) {

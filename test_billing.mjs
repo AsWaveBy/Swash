@@ -8,6 +8,7 @@ import { creditsFor } from './public/limits.js';
 import { memoryD1 } from './test_d1.mjs';
 import worker from './worker.js';
 
+const HOUR = 3600000;
 const MINUTE = 60000;
 const DAY = 86400000;
 const SECRET = 'pdl_ntfset_test_secret';
@@ -34,7 +35,7 @@ function shop(settings = {}) {
   // The provider: remembers orders, and answers as its documentation describes.
   const orders = new Map();
   const calls = [];
-  const provider = { down: false };
+  const provider = { down: false, events: [] };
   globalThis.fetch = async (url, init) => {
     const path = url.replace('https://sandbox-api.paddle.com', '');
     assert.ok(path.startsWith('/'), 'only the sandbox is ever called: ' + url);
@@ -54,6 +55,13 @@ function shop(settings = {}) {
       const page = action => 'https://sandbox-customer-portal.paddle.com/cpl_1?action=' + action;
       return reply({ urls: { general: { overview: page('overview') }, subscriptions: (body.subscription_ids ?? []).map(id => ({ id,
         cancel_subscription: page('cancel_subscription'), update_subscription_payment_method: page('card') })) } }, 201);
+    }
+    if (path.startsWith('/events?')) {
+      const query = new URL(url).searchParams;
+      const types = query.get('event_type').split(',');
+      const within = provider.events.filter(item => types.includes(item.event_type) && item.occurred_at >= query.get('from') && item.occurred_at < query.get('to'))
+        .sort((a, b) => a.event_id < b.event_id ? -1 : 1).filter(item => item.event_id > (query.get('after') ?? ''));
+      return reply(within.slice(0, Number(query.get('per_page'))));
     }
     if (/^\/subscriptions\/\w+\/cancel$/.test(path)) return reply({ id: path.split('/')[2], status: 'canceled' });
     throw new Error('unexpected ' + path);
@@ -495,6 +503,75 @@ async function buyPack(site, name, { at = now } = {}) {
   assert.equal(await site.deliver(next), 503);
   site.env.DB.batch = batch;
   assert.deepEqual([await site.deliver(next), await site.left('ben')], [200, [['pack', 30]]]);
+}
+
+// The daily check finds what never arrived, and changes nothing when all is well.
+{
+  const site = shop();
+  const check = () => worker.scheduled({}, site.env);
+  const lost = item => { site.provider.events.push(item); return item; };
+  const { order } = await site.buy('ann', 'pro');
+  const sub = make('sub');
+  const period = month(now);
+  lost(subscription('subscription.created', { id: sub, user: 'ann', period, transaction: order }));
+  const paid = lost(transaction('transaction.completed', { id: order, user: 'ann', product: 'pro', subscription: sub, period, at: now + 1 }));
+  now += 30 * MINUTE;
+  await check();
+  assert.deepEqual([await site.left('ann'), site.mail.length], [[], 0], 'the last hour is left to normal delivery');
+  now += HOUR;
+  await check();
+  assert.deepEqual([await site.left('ann'), (await site.account('ann')).plan.status, site.outcome(paid)], [[['pro', 40]], 'active', 'applied']);
+  assert.deepEqual([site.mail.length, site.mail[0].subject.includes('补上 2 条'), site.mail[0].text.includes(order), /@example/.test(site.mail[0].text)], [1, true, true, false]);
+  // Found already, or delivered late after all: nothing is added twice and nobody is told again.
+  await site.spend('ann');
+  await check();
+  await site.deliver(paid);
+  assert.deepEqual([await site.left('ann'), site.mail.length], [[['pro', 39]], 1]);
+
+  // More than one page, with a few gaps, some of them in need of a person. One that can't be read doesn't stop the rest.
+  const packs = [];
+  for (let i = 0; i < 450; i++) packs.push(lost(transaction('transaction.completed', { user: 'ben', at: now + i })));
+  const missing = new Set([0, 199, 200, 449]);
+  for (const [i, item] of packs.entries()) if (!missing.has(i)) await site.deliver(item);
+  const wrong = lost(transaction('transaction.completed', { user: 'nobody' }));
+  const broken = lost(transaction('transaction.completed', { user: 'ben' }));
+  broken.data.details = null;
+  const after = lost(transaction('transaction.completed', { user: 'ann' }));
+  now += 2 * HOUR;
+  assert.equal((await site.left('ben')).length, 446);
+  await check();
+  assert.deepEqual([(await site.left('ben')).length, await site.left('ann')], [450, [['pro', 39], ['pack', 30]]]);
+  assert.deepEqual(site.issues(), [{ reason: 'event_failed', subject: broken.event_id }, { reason: 'unknown_user', subject: wrong.data.id }]);
+  assert.equal(site.outcome(after), 'applied');
+  const told = site.mail.length;
+  await check();
+  assert.equal(site.mail.length, told, 'known problems are not reported every day');
+  broken.data.details = after.data.details;
+  await check();
+  assert.deepEqual(site.issues().map(item => item.reason), ['unknown_user'], 'solved once it can be read');
+
+  // A missed refund ends the credits and stops the plan too.
+  lost(adjustment('adjustment.updated', { order, sub, status: 'approved', total: 757 }));
+  now += 2 * HOUR;
+  await check();
+  assert.deepEqual([await site.left('ann'), site.calls.filter(([, path]) => path === `/subscriptions/${sub}/cancel`).length], [[['pack', 30]], 1]);
+
+  // When the check itself fails, a person is told once, and it catches up afterwards.
+  const late = lost(transaction('transaction.completed', { user: 'ann' }));
+  now += 2 * HOUR;
+  const before = site.mail.length;
+  site.provider.down = true;
+  await check();
+  now += DAY;
+  await check();
+  assert.deepEqual([site.mail.length - before, site.mail.at(-1).subject.includes('check_failed'), site.outcome(late)], [1, true, undefined]);
+  site.provider.down = false;
+  await check();
+  assert.deepEqual([site.outcome(late), site.issues().map(item => item.reason)], ['applied', ['unknown_user']]);
+
+  const unset = shop({ PADDLE_API_KEY: '' });
+  await worker.scheduled({}, unset.env);
+  assert.deepEqual([unset.calls.length, unset.mail.length], [0, 0], 'silent until payments are set up');
 }
 
 // [10] Long essays use two credits. A failed review uses none.
