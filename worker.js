@@ -1,6 +1,7 @@
 import { accountApi } from './account.js';
 import { billingApi, checkEvents } from './billing.js';
 import { json, network, readJson } from './http.js';
+import { dropOld } from './ledger.js';
 import { PaidReview, paidApi } from './paid.js';
 import { DAILY_CALLS, MAX_BYTES, inputError } from './public/limits.js';
 import { validPreferences } from './public/scenes.js';
@@ -193,7 +194,7 @@ async function api(request, env, url) {
 }
 
 export default {
-  scheduled: (event, env) => env.DB && Promise.allSettled([cleanUp(env), checkEvents(env)]),
+  scheduled: (event, env) => env.DB && Promise.allSettled([cleanUp(env), checkEvents(env), dropOld(env)]),
   async fetch(request, env, context) {
     const url = new URL(request.url);
     if (url.pathname !== '/api' && !url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);

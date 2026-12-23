@@ -574,6 +574,30 @@ async function buyPack(site, name, { at = now } = {}) {
   assert.deepEqual([unset.calls.length, unset.mail.length], [0, 0], 'silent until payments are set up');
 }
 
+// Payment records go after three years. A plan that is still running, and everything newer, stays.
+{
+  const site = shop();
+  const { sub } = await subscribe(site, 'ann');
+  const ended = await subscribe(site, 'ben');
+  await site.deliver(adjustment('adjustment.created', { order: ended.paid.data.id, sub: ended.sub, status: 'approved', total: 757 }));
+  await site.deliver(subscription('subscription.canceled', { id: ended.sub, user: 'ben', status: 'canceled', started: ended.period[0] }));
+  await site.deliver(transaction('transaction.completed', { user: 'nobody' }));
+  site.db.exec('UPDATE billing_issues SET resolved_at = ' + now);
+  const start = now;
+  const kept = () => ['payments', 'adjustments', 'subscriptions', 'billing_events', 'billing_issues'].map(table => site.all(`SELECT count(*) AS n FROM ${table}`)[0].n);
+  const before = kept();
+  assert.ok(before.every(n => n > 0));
+  now = addMonths(start, 36) - DAY;
+  const recent = transaction('transaction.completed', { user: 'ann' });
+  await site.deliver(recent);
+  await worker.scheduled({}, site.env);
+  assert.deepEqual(kept(), before.map((n, i) => n + (i === 0 || i === 3 ? 1 : 0)), 'nothing goes early');
+  now = addMonths(start, 36) + DAY;
+  await worker.scheduled({}, site.env);
+  assert.deepEqual([kept(), site.all('SELECT id FROM payments')[0].id, site.all('SELECT id FROM subscriptions')[0].id], [[1, 0, 1, 1, 0], recent.data.id, sub]);
+  assert.deepEqual(await site.left('ann'), [['pack', 30]]);
+}
+
 // [10] Long essays use two credits. A failed review uses none.
 {
   const site = shop();

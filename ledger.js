@@ -220,5 +220,17 @@ export async function currentPlan(env, user) {
   return row && { id: row.id, customer: row.customer_id, status: row.status, renewsAt: row.renews_at, cancelAt: row.cancel_at };
 }
 
+// Payment records are kept for three years, as the privacy policy says. A subscription stays as long as it exists.
+export function dropOld(env) {
+  const limit = addMonths(Date.now(), -36);
+  return env.DB.batch([
+    'DELETE FROM payments WHERE coalesce(completed_at, created_at) < ?1',
+    'DELETE FROM adjustments WHERE created_at < ?1',
+    "DELETE FROM subscriptions WHERE status = 'canceled' AND coalesce(canceled_at, started_at) < ?1",
+    'DELETE FROM billing_events WHERE received_at < ?1',
+    'DELETE FROM billing_issues WHERE resolved_at < ?1'
+  ].map(sql => env.DB.prepare(sql).bind(limit)));
+}
+
 export const hasPaid = async (env, user) => Boolean(await env.DB.prepare(`SELECT 1 FROM payments
   WHERE user_id = ?1 AND status = 'completed' AND customer_id IS NOT NULL`).bind(user).first());
