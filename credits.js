@@ -21,8 +21,8 @@ function recover(env, user, now) {
 
 // Days that Pro features other than new credits keep working after a renewal could not be charged.
 function pastDueDays(env) {
-  const days = Number(env.PAST_DUE_DAYS ?? 0);
-  return Number.isInteger(days) && days >= 0 && days <= 30 ? days : 0;
+  const days = Number(env.PAST_DUE_DAYS ?? 7);
+  return Number.isInteger(days) && days >= 0 && days <= 30 ? days : 7;
 }
 
 // When Pro ends, or ended. null for an account that never had it.

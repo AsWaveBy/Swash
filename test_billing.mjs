@@ -233,13 +233,14 @@ async function buyPack(site, name, { at = now } = {}) {
   await site.deliver(transaction('transaction.payment_failed', { id: renewal, user: 'ann', product: 'pro', subscription: sub, period: third, origin: 'subscription_recurring', status: 'past_due', at: now + 1 }));
   await site.deliver(subscription('subscription.updated', { id: sub, user: 'ann', status: 'past_due', period: third, started: period[0], at: now + 2 }));
   now += MINUTE;
+  site.env.PAST_DUE_DAYS = '0';
   const strict = await site.account('ann');
-  assert.deepEqual([strict.plan.status, strict.credits, strict.pro <= now], ['past_due', [], true], 'by default Pro stops at once');
+  assert.deepEqual([strict.plan.status, strict.credits, strict.pro <= now], ['past_due', [], true], 'with 0 days Pro stops at once');
   assert.equal((await site.buy('ann', 'pro')).code, 'has_pro');
-  site.env.PAST_DUE_DAYS = '7';
+  delete site.env.PAST_DUE_DAYS;
   now += 6 * DAY;
   const lenient = await site.account('ann');
-  assert.deepEqual([lenient.pro > now, lenient.credits], [true, []], 'with a grace period sync goes on, without new credits');
+  assert.deepEqual([lenient.pro > now, lenient.credits], [true, []], 'by default sync goes on for 7 days, without new credits');
   now += 2 * DAY;
   assert.ok((await site.account('ann')).pro <= now);
   // The card works again: the same transaction completes.

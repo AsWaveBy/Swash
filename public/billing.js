@@ -151,9 +151,12 @@ export function createBilling(reopen) {
     return link;
   }
 
-  function planText({ status, renewsAt, cancelAt }) {
+  function planText({ status, renewsAt, cancelAt }, pro) {
     if (cancelAt) return t(`已取消续费，Pro 可以用到${day(cancelAt)}。批改包不受影响。`, `Your subscription is canceled. Pro works until ${day(cancelAt)}. Review Packs aren’t affected.`);
-    if (status === 'past_due') return t('这次续费没有扣款成功。更新付款方式，扣款成功后就有新一期的 40 次。', 'Your renewal payment didn’t go through. Update your payment method, and your next 40 reviews arrive once it does.');
+    if (status === 'past_due') {
+      return t('这次续费没有扣款成功。更新付款方式，扣款成功后就有新一期的 40 次。', 'Your renewal payment didn’t go through. Update your payment method, and your next 40 reviews arrive once it does.')
+        + (pro > Date.now() ? t(`同步还可以用到${day(pro)}。`, ` Sync keeps working until ${day(pro)}.`) : '');
+    }
     if (status === 'paused') return t('订阅已暂停，暂停期间不扣款。', 'Your subscription is paused. You aren’t charged while it’s paused.');
     return t(`Swash Pro 订阅中，${day(renewsAt)}自动续费。`, `You’re subscribed to Swash Pro. It renews on ${day(renewsAt)}.`);
   }
@@ -170,7 +173,7 @@ export function createBilling(reopen) {
 
   // tools: say(text), close(), redraw() with fresh data, wanted
   function section(account, tools) {
-    const { plan, checkout, receipts } = account;
+    const { plan, pro, checkout, receipts } = account;
     if (!plan && !checkout && !receipts) return [];
     tools.token = checkout;
     const nodes = [element('h3', t('订阅与购买', 'Plan and purchases'))];
@@ -183,7 +186,7 @@ export function createBilling(reopen) {
       if (settling) follow(notice, note, tools);
       else notice = null;
     }
-    if (plan) nodes.push(element('p', planText(plan)));
+    if (plan) nodes.push(element('p', planText(plan, pro)));
     if (plan || receipts) {
       const links = element('div', '', 'account-links');
       if (plan) links.append(page(t('管理订阅', 'Manage subscription'), 'manage', tools), page(t('更新付款方式', 'Update payment method'), 'card', tools));
