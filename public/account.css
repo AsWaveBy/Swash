@@ -42,6 +42,10 @@
   font-size: .875rem;
 }
 
+#account .note a {
+  color: var(--link);
+}
+
 #account .account-email {
   color: var(--ink);
   font-weight: 600;
