@@ -52,9 +52,9 @@ function site({ grants = [], reply } = {}) {
   const env = { DB, EMAIL: {}, ACCOUNTS: 'on', ACCOUNT_SECRET: 'x'.repeat(32), REVIEW_ENABLED: 'true', REVIEW_PROVIDER: 'openai-compatible',
     REVIEW_API_URL: 'https://service.invalid/v1', REVIEW_API_KEY: 'k', REVIEW_MODEL: 'm', REVIEW_REASONING: 'low' };
   const token = 'a'.repeat(64);
-  db.prepare('INSERT INTO users VALUES (?, ?, ?)').run('ann', 'ann@example.com', now);
+  db.prepare('INSERT INTO users (id, email, created_at) VALUES (?, ?, ?)').run('ann', 'ann@example.com', now);
   db.prepare('INSERT INTO sessions VALUES (?, ?, ?, ?)').run(createHash('sha256').update(token).digest('hex'), 'ann', now, now + 90 * DAY);
-  const grant = ([id, kind, credits, from = 0, until = 30]) => db.prepare('INSERT INTO grants VALUES (?, ?, ?, ?, ?, ?, ?)').run(id, 'ann', kind, id, credits, now + from * DAY, now + until * DAY);
+  const grant = ([id, kind, credits, from = 0, until = 30]) => db.prepare('INSERT INTO grants (id, user_id, kind, source, credits, starts_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(id, 'ann', kind, id, credits, now + from * DAY, now + until * DAY);
   grants.forEach(grant);
 
   const data = new Map();

@@ -1,0 +1,50 @@
+{
+  // The payment sandbox: a separate Worker with its own database and secrets, so test orders never reach real accounts.
+  // Every command needs "--config wrangler.sandbox.jsonc" or "--name swash-sandbox". Without it, wrangler acts on the live service.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "swash-sandbox",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": false },
+  "main": "worker.js",
+  "compatibility_date": "2026-07-22",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  "ai": {
+    "binding": "AI"
+  },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "swash-sandbox", "database_id": "53f05f67-1775-4296-aa28-d0e801343b39", "migrations_dir": "migrations" }
+  ],
+  "triggers": { "crons": ["17 3 * * *"] },
+  "send_email": [
+    { "name": "EMAIL", "allowed_sender_addresses": ["login@swash.aswaveby.com"] }
+  ],
+  "durable_objects": {
+    "bindings": [
+      { "name": "QUOTA", "class_name": "ReviewQuota" },
+      { "name": "PAID", "class_name": "PaidReview" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["ReviewQuota"] },
+    { "tag": "v2", "new_sqlite_classes": ["PaidReview"] }
+  ],
+  // Secrets: ACCOUNT_SECRET, ACCOUNT_TESTERS, PADDLE_API_KEY, PADDLE_WEBHOOK_SECRET.
+  // The PADDLE_* values below are public and belong to the sandbox account only.
+  "vars": {
+    "REVIEW_ENABLED": "true",
+    "REVIEW_PROVIDER": "workers-ai",
+    "AI_GATEWAY_ID": "swash-public-beta",
+    "CLOUDFLARE_AI_MODEL": "@cf/openai/gpt-oss-20b",
+    "DAILY_CALL_CEILING": "20",
+    "ACCOUNTS": "testers",
+    "CHECKOUT": "testers",
+    "PADDLE_CLIENT_TOKEN": "test_6ff03e36364d938560e92e21115",
+    "PADDLE_PRICE_PRO": "pri_01magsc8c9kq6r7xvr4z9ttmx4",
+    "PADDLE_PRICE_PACK": "pri_01magsc9ehp6xgd9b19hg5gw6c"
+  }
+}

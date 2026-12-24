@@ -1,5 +1,7 @@
 import { balance, proUntil } from './credits.js';
-import { json, network, readJson } from './http.js';
+import { isTester, json, network, readJson } from './http.js';
+import { currentPlan, hasPaid } from './ledger.js';
+import { checkoutFor } from './paddle.js';
 
 const MINUTE = 60000;
 const HOUR = 60 * MINUTE;
@@ -22,7 +24,7 @@ function mode(env) {
 }
 
 function allowed(env, email) {
-  return mode(env) === 'on' || (env.ACCOUNT_TESTERS ?? '').toLowerCase().split(/[\s,]+/).includes(email);
+  return mode(env) === 'on' || isTester(env, email);
 }
 
 function address(value) {
@@ -165,7 +167,12 @@ export async function accountApi(request, env, url) {
 
   if (!action) {
     const user = await currentUser(request, env);
-    return json({ open: mode(env) === 'on', email: user?.email ?? null, ...(user && { credits: await balance(env, user.id), pro: await proUntil(env, user.id) }) });
+    if (!user) return json({ open: mode(env) === 'on', email: null });
+    const [credits, pro, plan, receipts] = await Promise.all([balance(env, user.id), proUntil(env, user.id), currentPlan(env, user.id), hasPaid(env, user.id)]);
+    const shop = checkoutFor(env, user.email);
+    return json({ open: mode(env) === 'on', email: user.email, credits, pro,
+      ...(plan && { plan: { status: plan.status, renewsAt: plan.renewsAt, cancelAt: plan.cancelAt } }),
+      ...(receipts && { receipts }), ...(shop && { checkout: shop.token }) });
   }
   if (mode(env) === 'off') return json({ code: 'closed' }, 503);
   const { data, code } = await readJson(request, 1000);
@@ -184,6 +191,9 @@ export async function accountApi(request, env, url) {
   }
   // Typing the address again guards against a stray click.
   if (address(data.email) !== user.email) return json({ code: 'email_mismatch' }, 400);
+  // Deleting the account would not stop the charges.
+  const plan = await currentPlan(env, user.id);
+  if (plan && !plan.cancelAt) return json({ code: 'subscription_active' }, 409);
   await env.PAID?.getByName(user.id).fetch('https://paid.internal/', { method: 'DELETE', body: '{}' });
   await env.DB.batch([
     env.DB.prepare('DELETE FROM sessions WHERE user_id = ?1').bind(user.id),

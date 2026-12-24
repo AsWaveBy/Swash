@@ -2,7 +2,7 @@ import {
   MAX_BYTES, MAX_ISSUES, MAX_WORDS, PAID_BYTES, PAID_SINGLE, PAID_WORDS, creditsFor, inputError, wordCount
 } from './limits.js';
 import { newEssay, newLibrary, essayTitle } from './essay.js?v=1.4';
-import { openLibrary } from './library.js?v=1.4.15';
+import { openLibrary } from './library.js?v=1.4.16';
 import { receiveReview, editText, decide, undo, canUndo, canReopen, reopen } from './actions.js?v=1.4';
 import { levels, sceneChoice, scenes } from './scenes.js';
 import { cardStatus } from './schedule.js';
@@ -40,6 +40,7 @@ let saveError = '';
 let quota = null;
 let checking = false;
 let account = { open: false, email: null };
+let billing;
 let sync = null;
 let toastTimer;
 let activeSourceStart = null;
@@ -92,7 +93,7 @@ function loadStyle(name) {
   if (!styles.has(name)) {
     const link = document.createElement('link');
     link.rel = 'stylesheet';
-    link.href = name + (name === 'account' ? '.css?v=1.4.15' : '.css?v=1.4');
+    link.href = name + (name === 'account' ? '.css?v=1.4.16' : '.css?v=1.4');
     styles.set(name, new Promise((resolve, reject) => {
       link.onload = () => resolve();
       link.onerror = () => {
@@ -110,7 +111,7 @@ function load(name) {
   if (!modules.get(name)) {
     // Retry a failed request with a fresh URL, then reuse the successful module.
     const retry = modules.has(name) ? '&retry=' + Date.now() : '';
-    const version = ['challenge', 'documents', 'export', 'backup', 'account', 'sync'].includes(name) ? '1.4.15' : '1.4';
+    const version = ['challenge', 'documents', 'export', 'backup', 'account', 'sync', 'billing'].includes(name) ? '1.4.16' : '1.4';
     modules.set(name, import('./' + name + '.js?v=' + version + retry).catch(error => {
       modules.set(name, null);
       throw error;
@@ -887,8 +888,12 @@ $('#openReport').addEventListener('click', () => openFeature('report', ({ openRe
   openReport({ state, onPractice: openCards, onExample: () => openExample() });
 }, 'practice'));
 
-// Sign-in stays out of sight until it opens to everyone. "#login" shows it to invited testers.
-const invited = location.hash === '#login';
+// Sign-in stays out of sight until it opens to everyone. "#login", "#buy-pro" and "#buy-pack" show it to invited testers.
+const entry = new URL(location.href);
+const wanted = entry.hash.match(/^#buy-(pro|pack)$/)?.[1] ?? '';
+// A payment link from an email carries its order here.
+const paymentLink = /^txn_\w+$/.test(entry.searchParams.get('_ptxn') ?? '') ? entry.searchParams.get('_ptxn') : '';
+const invited = entry.hash === '#login' || Boolean(wanted || paymentLink);
 
 function renderAccount() {
   const toggle = $('#accountButton');
@@ -901,9 +906,10 @@ function renderAccount() {
 const openAccount = () => openFeature('account', feature => feature.openAccount(account, async email => {
   account = { open: account.open, email };
   await refreshAccount();
+  if (account.checkout && location.search.includes('_ptxn')) location.reload();
   resumeReview().catch(() => {});
   return account;
-}, () => sync), 'account');
+}, () => sync, () => billing, wanted), 'account');
 $('#accountButton').addEventListener('click', openAccount);
 
 for (const close of document.querySelectorAll('[data-close]')) {
@@ -1271,7 +1277,7 @@ async function refreshAccount() {
     const { ok, data } = await request('/api/account', {}, 12000);
     if (ok) account = data;
   } catch { /* Writing never depends on an account. */ }
-  await setupSync();
+  await Promise.all([setupSync(), setupBilling()]);
   renderAccount();
   if (!current) return;
   renderSaveStatus();
@@ -1290,6 +1296,15 @@ async function setupSync() {
     library.changed = () => sync.schedule();
     sync.run();
   } catch { /* Everything is saved in this browser. The next visit tries again. */ }
+}
+
+// Loaded only for accounts that can buy or have bought.
+async function setupBilling() {
+  if (billing || !(account.checkout || account.plan || account.receipts)) return;
+  try {
+    const { createBilling } = await load('billing');
+    billing ??= createBilling(openAccount);
+  } catch { /* The next visit tries again. */ }
 }
 
 // Another device's work has arrived. Leave the cursor and scroll position alone.
@@ -1428,7 +1443,8 @@ $('#languageButton').disabled = false;
 renderQuota();
 refreshStatus();
 refreshAccount().then(() => {
-  if (invited) openAccount();
+  if (paymentLink && billing && account.checkout) billing.resume(paymentLink, account.checkout).catch(() => {});
+  else if (invited) openAccount();
   return resumeReview();
 }).catch(() => {});
 

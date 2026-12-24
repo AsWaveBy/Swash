@@ -29,6 +29,9 @@ export async function readJson(request, limit) {
   }
 }
 
+// Addresses in ACCOUNT_TESTERS, separated by spaces or commas.
+export const isTester = (env, email) => (env.ACCOUNT_TESTERS ?? '').toLowerCase().split(/[\s,]+/).includes(email);
+
 // One home or phone usually holds a whole IPv6 /64, so count it as one network.
 export function network(ip) {
   if (!ip?.includes(':')) return ip || 'unknown';

@@ -1,5 +1,7 @@
 import { accountApi } from './account.js';
+import { billingApi, checkEvents } from './billing.js';
 import { json, network, readJson } from './http.js';
+import { dropOld } from './ledger.js';
 import { PaidReview, paidApi } from './paid.js';
 import { DAILY_CALLS, MAX_BYTES, inputError } from './public/limits.js';
 import { validPreferences } from './public/scenes.js';
@@ -192,14 +194,15 @@ async function api(request, env, url) {
 }
 
 export default {
-  scheduled: (event, env) => env.DB && cleanUp(env),
-  async fetch(request, env) {
+  scheduled: (event, env) => env.DB && Promise.allSettled([cleanUp(env), checkEvents(env), dropOld(env)]),
+  async fetch(request, env, context) {
     const url = new URL(request.url);
     if (url.pathname !== '/api' && !url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
     try {
       if (url.pathname === '/api/account/export') return await exportApi(request, env, url);
       if (/^\/api\/sync(?:\/|$)/.test(url.pathname)) return await syncApi(request, env, url);
       if (/^\/api\/account(?:\/|$)/.test(url.pathname)) return await accountApi(request, env, url);
+      if (/^\/api\/billing(?:\/|$)/.test(url.pathname)) return await billingApi(request, env, url, context);
       if (/^\/api\/reviews(?:\/|$)/.test(url.pathname)) return await paidApi(request, env, url);
       return await api(request, env, url);
     } catch {

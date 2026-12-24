@@ -41,13 +41,28 @@
 - 防丢稿：只有用户明确删除的作文才会通知云端，本机数据意外丢失时重新取回；旧标签页发现本机作文已被改过就停止同步；上传成功但没收到回复时，凭 `sent` 记录认出自己的上传，不产生副本；合并期间如果又打了字，就重新计算。
 - 删除的作文云端留 30 天，可恢复。Pro 结束后云端只读，30 天后删除。每天的定时任务（`cleanUp`）负责这些清理，也清过期的验证码、登录和计数。`DELETE /api/sync` 立即删除全部云端副本并更换 `epoch`，其他设备发现后会关闭同步。
 - 单篇上限 512 KB，每个账号 30 MB。超出的只留在本机，并在账号窗口提示。
-- `GET /api/account/export` 导出账号、次数、批改记录和云端作文。
+- `GET /api/account/export` 导出账号、次数、批改记录、付款记录和云端作文。
 - `test_sync.mjs` 除固定场景外，让三台设备随机写作、删除、断网、丢回复和中途崩溃，最后要求完全一致且不丢一个词。参数依次是种子、轮数、步数，例如 `node test_sync.mjs 7 90 100`。
+
+## 付款（内部测试，沙盒）
+
+- 只接 Paddle 沙盒。`paddle.js` 写死沙盒地址，正式环境的 key 和 token 一律当作没有配置。切换到正式环境需要改代码，不能只改变量。
+- 测试跑在单独的 Worker `swash-sandbox` 上，配置是 `wrangler.sandbox.jsonc`，数据库和密钥都是独立的，测试订单不会进真实账号。它的批改用 Workers AI，免费批改每天最多 20 次。沙盒通知不要指向线上服务。
+- 入口要同时满足：`CHECKOUT` 为 `testers`、邮箱在 `ACCOUNT_TESTERS` 里、下列设置齐全。`PADDLE_API_KEY`、`PADDLE_WEBHOOK_SECRET` 是加密变量，`PADDLE_CLIENT_TOKEN`、`PADDLE_PRICE_PRO`、`PADDLE_PRICE_PACK` 是普通变量。其他人看不到入口，页面也不加载结账脚本。`#buy-pro` 和 `#buy-pack` 会先要求登录。
+- `billing.js` 处理 `/api/billing/*`。订单由服务端创建，页面改不了价格和归属。每个账号每种商品最多一个未付订单，两个标签页不会付两次。`/order` 只读数据库，页面据此显示「正在确认」或「已到账」。`/portal` 跳到对方的客户门户，取消、换卡和收据都在那里，关闭购买后仍可用。
+- `/webhook` 用收到的原始字节验签，时间差超过 60 秒拒绝。全部写入成功才回 200，否则等对方重发。处理的七种事件见 `ledger.js` 的 `EVENTS`。
+- `ledger.js` 把事件写成账本（`payments`、`subscriptions`、`adjustments`、`billing_events`）和次数（`grants`），表在 `migrations/0004_billing.sql`。归属只看下单时写入的 `user_id`，不看付款邮箱。先按事件去重，再靠 `grants` 的唯一约束保证每笔付款、每个订阅周期只发一次。`version` 是微秒级事件时间，旧消息不覆盖新消息，已取消的订阅不会复活。
+- 商品、数量、币种和金额与 `PRODUCTS` 不符，或者找不到归属时，不发次数，记入 `billing_issues` 并发邮件给 hello@aswaveby.com。原因修好后可以在后台重发同一条事件。
+- 全额退款从提交申请起停用对应次数，申请被驳回就恢复。拒付同样停用，并在 `users.disputed_at` 标记账号。最近一期 Pro 全额退款获批后，会立即取消订阅，避免继续扣款。
+- 续费扣款失败时，新一期次数不发，上一期没用完的也随旧周期结束。`PAST_DUE_DAYS`（0 到 30，默认 7）决定同步等功能再保留几天。删除账号前要先取消订阅。账本在删除账号后保留，只留不含邮箱的编号，满 3 年由每天的定时任务删除（`dropOld`），还没结束的订阅不删。
+- 每日核对（`checkEvents`，和清理共用定时任务）：取最近 7 天的事件列表，跳过最近 1 小时，数据库里没有的按收到通知一样处理，再发邮件说明补了哪些。读不懂的事件记为 `event_failed`，核对本身失败记为 `check_failed`，都只提醒一次。API key 需要 `notification.read` 权限。
+- 沙盒订单和测试账号的订单都标 `internal = 1`，统计收入和客户数时排除。
+- `node scripts/paddle_setup.mjs` 按 `PRODUCTS` 创建或找回两个商品，只打印价格编号。`test_billing.mjs` 覆盖以上规则，并用打乱顺序、重复投递的事件反复核对结果。
 
 ## 保存与离线
 
 - `essay.js` 校验本机库，`library.js` 在同源锁内检查冲突和写后读回。输入时只替换上一次完整校验后定位到的当前作文，重新校验这篇作文，并核对整串写入结果。其他改动使用整库校验。新增长期字段时同步检查 `backup.js` 的导入白名单和来源校验。每次批改最多返回 5 处（`limits.js` 的 `MAX_ISSUES`），已保存的批改最多可读 40 处，并可带 `overview` 整体建议（`essay.js`，1.4.6 起）。1.4.5 及更早的页面遇到超过 5 处会锁住整个作文库，写入更长结果前先确认旧缓存已换掉。`test_library.mjs` 覆盖这些规则。
-- `sw.js` 预缓存静态白名单（含 `zh.js`），缓存版本为 `revision`（当前 `1.4.15`）。预缓存不执行按需模块。改过的模块列入 `revised`，只在请求带 `?v=<revision>` 时由缓存提供；未改的模块只认无参数或 `?v=1.4`，回滚后的旧页面不会混用新模块。更新资源时同步调整 `revision`、`revised` 和页面里的版本参数（`index.html` 的 importmap 含 `i18n.js`、`limits.js`、`essay.js`、`actions.js`，入口及各模块的 import），并用旧版已安装的浏览器检查首次打开新链接。接口响应、个人记录与 GitHub 演示图片不进缓存。
+- `sw.js` 预缓存静态白名单（含 `zh.js`），缓存版本为 `revision`（当前 `1.4.16`）。预缓存不执行按需模块。改过的模块列入 `revised`，只在请求带 `?v=<revision>` 时由缓存提供；未改的模块只认无参数或 `?v=1.4`，回滚后的旧页面不会混用新模块。更新资源时同步调整 `revision`、`revised` 和页面里的版本参数（`index.html` 的 importmap 含 `i18n.js`、`limits.js`、`essay.js`、`actions.js`，入口及各模块的 import），并用旧版已安装的浏览器检查首次打开新链接。接口响应、个人记录与 GitHub 演示图片不进缓存。
 
 ## 快速检查
 

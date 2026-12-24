@@ -118,12 +118,15 @@ export async function exportApi(request, env, url) {
   const user = await currentUser(request, env);
   if (!user) return json({ code: 'signed_out' }, 401);
   const all = sql => env.DB.prepare(sql).bind(user.id).run().then(({ results }) => results);
-  const [[profile], credits, reviews, { results: essays }] = await Promise.all([
+  const [[profile], credits, reviews, payments, { results: essays }] = await Promise.all([
     all('SELECT email, created_at FROM users WHERE id = ?1'),
-    all(`SELECT kind, source, credits, starts_at, expires_at,
+    all(`SELECT kind, source, credits, starts_at, coalesce(revoked_at, expires_at) AS expires_at,
       (SELECT COUNT(*) FROM spends WHERE grant_id = grants.id) AS used FROM grants WHERE user_id = ?1 ORDER BY starts_at`),
     all(`SELECT started_at, ended_at, words, state, code,
       (SELECT COUNT(*) FROM spends WHERE review_id = reviews.id) AS credits FROM reviews WHERE user_id = ?1 ORDER BY started_at`),
+    all(`SELECT id, product, currency, total, tax, completed_at,
+      (SELECT SUM(total) FROM adjustments WHERE payment_id = payments.id AND action = 'refund' AND status = 'approved') AS refunded
+      FROM payments WHERE user_id = ?1 AND status = 'completed' ORDER BY completed_at`),
     cloudCopy(env).bind(user.id).run()
   ]);
   const time = value => value === null ? null : new Date(value).toISOString();
@@ -132,6 +135,8 @@ export async function exportApi(request, env, url) {
     account: { email: profile.email, createdAt: time(profile.created_at) },
     credits: credits.map(row => ({ kind: row.kind, source: row.source, total: row.credits, used: row.used, from: time(row.starts_at), until: time(row.expires_at) })),
     reviews: reviews.map(row => ({ startedAt: time(row.started_at), endedAt: time(row.ended_at), words: row.words, state: row.state, code: row.code, credits: row.credits })),
+    payments: payments.map(row => ({ order: row.id, product: row.product, currency: row.currency, total: row.total / 100, tax: row.tax / 100,
+      refunded: (row.refunded ?? 0) / 100, paidAt: time(row.completed_at) })),
     essays: essays.map(row => ({ updatedAt: time(row.updated_at), deletedAt: time(row.deleted_at), ...JSON.parse(row.body) }))
   };
   return new Response(JSON.stringify(data, null, 1), { headers: {
@@ -181,6 +186,6 @@ export async function cleanUp(env) {
     env.DB.prepare('DELETE FROM codes WHERE expires_at <= ?1 AND since <= ?2').bind(now, now - DAY / 24),
     env.DB.prepare('DELETE FROM bundles WHERE deleted_at <= ?1').bind(now - KEEP),
     env.DB.prepare(`DELETE FROM libraries WHERE NOT EXISTS (SELECT 1 FROM grants
-      WHERE grants.user_id = libraries.user_id AND kind = 'pro' AND expires_at > ?1)`).bind(now - KEEP)
+      WHERE grants.user_id = libraries.user_id AND kind = 'pro' AND coalesce(revoked_at, expires_at) > ?1)`).bind(now - KEEP)
   ]);
 }

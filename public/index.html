@@ -37,16 +37,16 @@
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="apple-touch-icon" href="icon-192.png" />
     <!-- An installed worker can serve its old assets on the first visit to a new deep link. -->
-    <link rel="preload" as="style" href="styles.css?v=1.4.15" />
-    <noscript><link rel="stylesheet" href="styles.css?v=1.4.15" /></noscript>
+    <link rel="preload" as="style" href="styles.css?v=1.4.16" />
+    <noscript><link rel="stylesheet" href="styles.css?v=1.4.16" /></noscript>
     <script type="importmap">
       {
         "imports": {
-          "./i18n.js": "./i18n.js?v=1.4.15",
-          "./scenes.js": "./scenes.js?v=1.4.15",
-          "./limits.js": "./limits.js?v=1.4.15",
-          "./essay.js?v=1.4": "./essay.js?v=1.4.15",
-          "./actions.js?v=1.4": "./actions.js?v=1.4.15"
+          "./i18n.js": "./i18n.js?v=1.4.16",
+          "./scenes.js": "./scenes.js?v=1.4.16",
+          "./limits.js": "./limits.js?v=1.4.16",
+          "./essay.js?v=1.4": "./essay.js?v=1.4.16",
+          "./actions.js?v=1.4": "./actions.js?v=1.4.16"
         }
       }
     </script>
@@ -88,7 +88,7 @@
         document.head.append(link);
       });
       try {
-        await Promise.all([styles, import('./app.js?v=1.4.15')]);
+        await Promise.all([styles, import('./app.js?v=1.4.16')]);
         clearTimeout(timeout);
         panel.remove();
         document.documentElement.classList.remove('starting');

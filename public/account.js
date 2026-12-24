@@ -27,6 +27,7 @@ function explain(code) {
     wrong_code: t('验证码不对，请再看一下邮件。', 'That code isn’t right. Check the email again.'),
     code_expired: t('这个验证码已失效，请重新发送。', 'That code no longer works. Send a new one.'),
     email_mismatch: t('和当前登录的邮箱不一致。', 'That doesn’t match the address you’re signed in with.'),
+    subscription_active: t('订阅还在续费。请先取消订阅，再删除账号。', 'Your subscription still renews. Cancel it first, then delete your account.'),
     signed_out: t('登录已过期，请重新登录。', 'You’ve been signed out. Sign in again.')
   }[code] ?? t('没有连上，请检查网络后再试。', 'Couldn’t connect. Check your network and try again.');
 }
@@ -34,7 +35,8 @@ function explain(code) {
 const KEEP = 30 * 86400000; // The cloud copy after Pro ends.
 const day = time => new Date(time).toLocaleDateString(t('zh-CN', 'en-US'), { year: 'numeric', month: 'long', day: 'numeric' });
 
-export function openAccount(account, onChange, getSync = () => null) {
+// wanted: the product a buyer came for, highlighted once they are signed in.
+export function openAccount(account, onChange, getSync = () => null, getBilling = () => null, wanted = '') {
   if (document.getElementById('account')) return;
   const opener = document.activeElement;
   const dialog = element('dialog');
@@ -162,8 +164,9 @@ export function openAccount(account, onChange, getSync = () => null) {
     input.focus();
   }
 
-  function creditLine({ kind, left, total, until }) {
+  function creditLine({ kind, left, total, until }, renews) {
     const date = day(until);
+    if (kind === 'pro' && renews) return element('p', t(`Swash Pro：本期还剩 ${left}/${total} 次，${date}重置`, `Swash Pro: ${left} of ${total} reviews left, resets on ${date}`));
     const name = kind === 'pro' ? 'Swash Pro' : t('批改包', 'Review Pack');
     return element('p', t(`${name}：还剩 ${left}/${total} 次，${date}到期`, `${name}: ${left} of ${total} reviews left until ${date}`));
   }
@@ -279,12 +282,16 @@ export function openAccount(account, onChange, getSync = () => null) {
     const here = button(t('退出登录', 'Sign out'), () => signOut(false), 'secondary');
     actions.append(here, button(t('退出所有设备', 'Sign out everywhere'), () => signOut(true)));
     show(t('账号', 'Account'), element('p', t('已登录：', 'Signed in as ') + email, 'account-email'),
-      ...credits.map(creditLine),
+      ...credits.map(item => creditLine(item, account.plan?.renewsAt)),
+      ...(getBilling()?.section(account, { wanted, say: text => { status.textContent = text; }, close: () => dialog.close(),
+        redraw: async () => showAccount(await onChange(email)) }) ?? []),
       ...syncSection(account),
       element('p', getSync()?.on() ? t('退出登录会停止同步，这个浏览器里的作文会留下。', 'Signing out stops syncing. Essays in this browser stay here.')
         : t('作文只在这个浏览器里，退出登录不会影响它们。', 'Your essays stay in this browser. Signing out doesn’t affect them.')),
       actions, exportLink(), button(t('删除账号', 'Delete account'), () => confirmDelete(account), 'danger'));
-    here.focus();
+    // The window can be longer than the screen. Keep its top in view.
+    (body.querySelector(`[data-product="${wanted}"]`) ?? here).focus({ preventScroll: true });
+    dialog.scrollTop = 0;
   }
 
   function exportLink() {
