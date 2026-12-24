@@ -39,7 +39,7 @@
   <a href="https://swash.aswaveby.com/?example=1&amp;practice=1&amp;lang=en">
     <picture>
       <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/swash-practice-en.png" />
-      <img src="docs/assets/swash-practice-en.gif" width="590" alt="In dark mode, the learner writes She didn't go to school and checks why didn't takes the base form go." />
+      <img src="docs/assets/swash-practice-en.gif" width="590" alt="The learner writes She didn't go to school and checks why didn't takes the base form go." />
     </picture>
   </a>
 </p>

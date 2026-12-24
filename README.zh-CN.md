@@ -39,7 +39,7 @@
   <a href="https://swash.aswaveby.com/?example=1&amp;practice=1&amp;lang=zh">
     <picture>
       <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/swash-practice.png" />
-      <img src="docs/assets/swash-practice.gif" width="590" alt="深色模式下，写出 She didn't go to school，再看中文讲解，弄懂为什么 didn't 后要用动词原形 go。" />
+      <img src="docs/assets/swash-practice.gif" width="590" alt="写出 She didn't go to school，再看中文讲解，弄懂为什么 didn't 后要用动词原形 go。" />
     </picture>
   </a>
 </p>

@@ -2,7 +2,7 @@ import {
   MAX_BYTES, MAX_ISSUES, MAX_WORDS, PAID_BYTES, PAID_SINGLE, PAID_WORDS, creditsFor, inputError, wordCount
 } from './limits.js';
 import { newEssay, newLibrary, essayTitle } from './essay.js?v=1.4';
-import { openLibrary } from './library.js?v=1.4.14';
+import { openLibrary } from './library.js?v=1.4.15';
 import { receiveReview, editText, decide, undo, canUndo, canReopen, reopen } from './actions.js?v=1.4';
 import { levels, sceneChoice, scenes } from './scenes.js';
 import { cardStatus } from './schedule.js';
@@ -92,7 +92,7 @@ function loadStyle(name) {
   if (!styles.has(name)) {
     const link = document.createElement('link');
     link.rel = 'stylesheet';
-    link.href = name + (name === 'account' ? '.css?v=1.4.14' : '.css?v=1.4');
+    link.href = name + (name === 'account' ? '.css?v=1.4.15' : '.css?v=1.4');
     styles.set(name, new Promise((resolve, reject) => {
       link.onload = () => resolve();
       link.onerror = () => {
@@ -110,7 +110,7 @@ function load(name) {
   if (!modules.get(name)) {
     // Retry a failed request with a fresh URL, then reuse the successful module.
     const retry = modules.has(name) ? '&retry=' + Date.now() : '';
-    const version = ['challenge', 'documents', 'export', 'backup', 'account', 'sync'].includes(name) ? '1.4.14' : '1.4';
+    const version = ['challenge', 'documents', 'export', 'backup', 'account', 'sync'].includes(name) ? '1.4.15' : '1.4';
     modules.set(name, import('./' + name + '.js?v=' + version + retry).catch(error => {
       modules.set(name, null);
       throw error;
@@ -224,6 +224,7 @@ function renderStats(submitting = false) {
   const code = paid && ['too_long', 'too_large'].includes(problem) ? 'paid_' + problem : problem;
   const invalid = code && (code !== 'empty' || submitting || current.text.trim());
   $('#inputError').textContent = invalid ? errorText(code) : '';
+  $('#longHint').hidden = paid || !['too_long', 'too_large'].includes(problem);
   $('#counter').classList.toggle('error', Boolean(invalid));
   const [words, bytes] = paid ? [PAID_WORDS, PAID_BYTES] : [MAX_WORDS, MAX_BYTES];
   $('#counter').title = t(`每篇最多 ${words} 个英文单词，且不超过 ${bytes} 字节。`, `Up to ${words} English words and ${bytes} bytes per essay.`);

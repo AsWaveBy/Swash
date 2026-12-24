@@ -660,6 +660,22 @@ dialog h3 + p {
   color: var(--link);
 }
 
+.plan-hint {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: .875rem;
+}
+
+.plan-hint a {
+  color: var(--link);
+  text-underline-offset: 4px;
+}
+
+#quotaActions .plan-hint {
+  flex-basis: 100%;
+  margin-top: 0;
+}
+
 #privacy, #exampleFooter p {
   color: var(--muted);
 }
@@ -857,15 +873,17 @@ h3 {
   cursor: pointer;
   margin-inline: -8px;
   padding-inline: 8px;
-  border-radius: var(--radius-control);
   transition: var(--transition);
 }
 
+/* Round the corners only with a fill, or the divider above curls at both ends. */
 .review-issue.locatable:hover {
+  border-radius: var(--radius-control);
   background: var(--subtle);
 }
 
 .review-issue.active {
+  border-radius: var(--radius-control);
   background: var(--subtle);
   box-shadow: inset 3px 0 0 var(--brand);
 }
@@ -1214,14 +1232,22 @@ dialog p, .essay-row span {
     min-height: 44px;
   }
 
+  /* The editor comes first on a phone. The introduction moves below it. */
+  .workspace {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .workspace > * {
+    min-width: 0;
+  }
+
   .workspace-intro {
-    margin: -4px 0 10px;
+    order: 1;
+    margin: 12px 0 0;
     font-size: .8125rem;
   }
 
-  #preferences label {
-    flex-wrap: nowrap;
-  }
 
   html:lang(en) .editor-footer {
     align-items: stretch;
@@ -1241,19 +1267,26 @@ dialog p, .essay-row span {
     flex-wrap: wrap;
   }
 
-  #preferences {
-    gap: 6px 12px;
+  #preferences:not([hidden]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.15fr) minmax(0, .85fr);
+    gap: 8px;
     margin: 0 0 10px;
     font-size: .8125rem;
   }
 
   #preferences label {
-    gap: 6px;
+    display: grid;
+    gap: 2px;
+    min-width: 0;
   }
 
   #preferences select {
+    width: 100%;
+    min-width: 0;
     height: 44px;
-    padding: 0 8px;
+    padding: 0 2px 0 8px;
+    text-overflow: ellipsis;
   }
 
   #copyDraft svg {
@@ -1352,6 +1385,13 @@ dialog p, .essay-row span {
   }
 }
 
+/* Keeps the theme button on the first line. The footer still links to Aswaveby. */
+@media (max-width: 480px) {
+  .brand-by {
+    display: none;
+  }
+}
+
 @media (max-width: 374px) {
   #learning button {
     padding-inline: 2px;
@@ -1360,10 +1400,6 @@ dialog p, .essay-row span {
 
   #languageButton svg, #reviewDraft svg {
     display: none;
-  }
-
-  .brand-by {
-    font-size: .75rem;
   }
 
   .editor-tools, #saveStatus {
