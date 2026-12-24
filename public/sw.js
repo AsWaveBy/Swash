@@ -1,11 +1,11 @@
 const home = self.registration.scope;
 const prefix = `swash-shell-${home}-`;
 // Bump this version whenever a shell file changes. Existing tabs keep their complete version.
-const revision = '1.4.12';
+const revision = '1.4.14';
 const version = prefix + revision;
 const revised = new Set([
   'app.js', 'styles.css', 'i18n.js', 'zh.js', 'actions.js', 'essay.js', 'prompts.js', 'challenge.js', 'documents.js', 'export.js', 'backup.js',
-  'limits.js', 'account.js', 'account.css', 'library.js', 'sync.js', 'merge.js'
+  'limits.js', 'scenes.js', 'account.js', 'account.css', 'library.js', 'sync.js', 'merge.js'
 ]);
 const shell = new Set([
   '', 'styles.css', 'practice.css', 'logo.svg', 'fonts/figtree-latin-wght-normal.woff2',

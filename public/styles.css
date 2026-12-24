@@ -660,16 +660,12 @@ dialog h3 + p {
   color: var(--link);
 }
 
-#privacy, #sceneDisclaimer, #exampleFooter p {
+#privacy, #exampleFooter p {
   color: var(--muted);
 }
 
 #privacy {
   margin-top: 12px;
-}
-
-#sceneDisclaimer {
-  margin-top: 8px;
 }
 
 #jumpToReview {
@@ -1315,7 +1311,7 @@ dialog p, .essay-row span {
     font-size: 1.25rem;
   }
 
-  #saveStatus, #privacy, #sceneDisclaimer, #exampleFooter p, .allowance {
+  #saveStatus, #privacy, #exampleFooter p, .allowance {
     font-size: .8125rem;
   }
 

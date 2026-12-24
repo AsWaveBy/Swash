@@ -1,20 +1,19 @@
-import { levels, scenes } from './scenes.js';
+import { levels, sceneChoice, scenes } from './scenes.js';
 
 let ui = 'en';
 let teaching = 'en';
 const valid = value => value === 'en' || value === 'zh';
-const englishSceneOrder = ['general', 'academic', 'business', 'ielts', 'daily', 'cet4', 'cet6'];
 export const t = (zh, en) => ui === 'en' ? en : zh;
 export const explain = (zh, en) => teaching === 'en' ? en : zh;
 export const locale = () => t('zh-CN', 'en');
 export const explanationLanguage = () => teaching;
-export const sceneOrder = () => ui === 'en' ? englishSceneOrder : Object.keys(scenes);
+export const sceneOrder = Object.keys(scenes).filter(key => sceneChoice(key) === key);
 export const levelLabel = key => t(levels[key], {
   beginner: 'Beginner', intermediate: 'Intermediate', advanced: 'Advanced'
 }[key]);
 export const sceneLabel = key => t(scenes[key], {
-  general: 'General English', cet4: 'College English (CET-4)', cet6: 'College English (CET-6)',
-  ielts: 'IELTS writing', academic: 'Academic writing', business: 'Business email', daily: 'Conversation'
+  general: 'General English', ielts: 'Argumentative essay', cet4: 'Short academic essay', cet6: 'Short academic essay',
+  academic: 'Academic writing', business: 'Business email', daily: 'Conversation'
 }[key]);
 
 // Keep the original decision values in the library so old backups still merge.
@@ -52,7 +51,7 @@ async function setInterface(language) {
   if (language === 'zh') {
     let timer;
     try {
-      const resource = import('./zh.js?v=1.4.12' + (retry ? '&retry=' + Date.now() : ''));
+      const resource = import('./zh.js?v=1.4.14' + (retry ? '&retry=' + Date.now() : ''));
       const timeout = new Promise((_, reject) => { timer = setTimeout(reject, 12000); });
       chinese = (await Promise.race([resource, timeout])).default;
     } catch {

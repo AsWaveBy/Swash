@@ -2,9 +2,9 @@ import {
   MAX_BYTES, MAX_ISSUES, MAX_WORDS, PAID_BYTES, PAID_SINGLE, PAID_WORDS, creditsFor, inputError, wordCount
 } from './limits.js';
 import { newEssay, newLibrary, essayTitle } from './essay.js?v=1.4';
-import { openLibrary } from './library.js?v=1.4.12';
+import { openLibrary } from './library.js?v=1.4.14';
 import { receiveReview, editText, decide, undo, canUndo, canReopen, reopen } from './actions.js?v=1.4';
-import { levels, scenes } from './scenes.js';
+import { levels, sceneChoice, scenes } from './scenes.js';
 import { cardStatus } from './schedule.js';
 import {
   t, explain, locale, initLanguages, switchInterface, setExplanation, explanationLanguage,
@@ -92,7 +92,7 @@ function loadStyle(name) {
   if (!styles.has(name)) {
     const link = document.createElement('link');
     link.rel = 'stylesheet';
-    link.href = name + (name === 'account' ? '.css?v=1.4.12' : '.css?v=1.4');
+    link.href = name + (name === 'account' ? '.css?v=1.4.14' : '.css?v=1.4');
     styles.set(name, new Promise((resolve, reject) => {
       link.onload = () => resolve();
       link.onerror = () => {
@@ -110,7 +110,7 @@ function load(name) {
   if (!modules.get(name)) {
     // Retry a failed request with a fresh URL, then reuse the successful module.
     const retry = modules.has(name) ? '&retry=' + Date.now() : '';
-    const version = ['challenge', 'documents', 'export', 'backup', 'account', 'sync'].includes(name) ? '1.4.12' : '1.4';
+    const version = ['challenge', 'documents', 'export', 'backup', 'account', 'sync'].includes(name) ? '1.4.14' : '1.4';
     modules.set(name, import('./' + name + '.js?v=' + version + retry).catch(error => {
       modules.set(name, null);
       throw error;
@@ -661,7 +661,7 @@ function showDocument(next) {
   $('#submission').hidden = !personal;
   $('#scene').parentElement.hidden = !personal;
   $('#level').parentElement.hidden = !personal;
-  $('#scene').value = next.scene || 'general';
+  $('#scene').value = sceneChoice(next.scene);
   $('#level').value = next.level || 'intermediate';
   $('#openExport').hidden = !personal;
   $('#learning').hidden = !personal;
@@ -1308,7 +1308,7 @@ function onApplied({ copies }) {
     editor.setSelectionRange(selectionStart, selectionEnd);
     editor.scrollTop = scrollTop;
   }
-  $('#scene').value = current.scene || 'general';
+  $('#scene').value = sceneChoice(current.scene);
   $('#level').value = current.level || 'intermediate';
   renderDraft();
   renderSaveStatus();
@@ -1373,9 +1373,9 @@ $('#reviewDraft').addEventListener('click', reviewDraft);
 $('#useFree').addEventListener('click', reviewDraft);
 function renderLanguage() {
   const sceneSelect = $('#scene');
-  const selectedScene = current?.scene || sceneSelect.value || 'general';
-  sceneSelect.replaceChildren(...sceneOrder().map(value => new Option(sceneLabel(value), value)));
-  sceneSelect.value = Object.hasOwn(scenes, selectedScene) ? selectedScene : 'general';
+  const selectedScene = current?.scene || sceneSelect.value;
+  sceneSelect.replaceChildren(...sceneOrder.map(value => new Option(sceneLabel(value), value)));
+  sceneSelect.value = sceneChoice(selectedScene);
   for (const option of $('#level').options) option.textContent = levelLabel(option.value);
   $('#explanation').value = explanationLanguage();
   $('#quotaExample').textContent = t('试改范文（不占额度）', 'Try a sample (no quota used)');

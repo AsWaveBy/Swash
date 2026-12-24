@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 globalThis.localStorage ??= { getItem: () => null, setItem() {} };
 globalThis.document ??= { documentElement: {}, querySelectorAll: () => [], addEventListener() {} };
 const { validLibrary, newLibrary } = await import('./public/essay.js');
+const { sceneChoice, scenes } = await import('./public/scenes.js');
 const { inputError, MAX_ISSUES, DAILY_CALLS } = await import('./public/limits.js');
 
 function library(count, extra = {}) {
@@ -31,6 +32,14 @@ assert.ok(!validLibrary(library(5, { overview: 'text' })));
 const broken = library(5);
 broken.essays[0].review.issues[0].quote = 'gone';
 assert.ok(!validLibrary(broken), 'suggestions must still match the text');
+// Essays saved while the contexts were named after exams still open, under the new names.
+for (const [saved, shown] of [['ielts', 'ielts'], ['cet4', 'cet4'], ['cet6', 'cet4'], [undefined, 'general']]) {
+  const state = newLibrary();
+  if (saved) state.essays[0].scene = saved;
+  assert.ok(validLibrary(state));
+  assert.equal(sceneChoice(saved), shown);
+}
+assert.ok(!/雅思|四级|六级/.test(Object.values(scenes).join()));
 // The free limits have not moved.
 assert.deepEqual([MAX_ISSUES, DAILY_CALLS], [5, 50]);
 assert.equal(inputError('word '.repeat(501)), 'too_long');

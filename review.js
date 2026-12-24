@@ -1,10 +1,11 @@
 import { MAX_ISSUES } from './public/limits.js';
 
+const shortEssay = 'Short academic essay. Focus on clear sentences, core grammar, natural collocations and logical links.';
 const context = {
   general: 'Infer the purpose and register from the draft.',
-  cet4: 'CET-4 practice. Focus on clear sentences, core grammar and simple transitions.',
-  cet6: 'CET-6 practice. Focus on precise collocations, logical links and sentence variety.',
-  ielts: 'IELTS writing practice. Focus on cohesion and precision. Never infer a missing task prompt.',
+  cet4: shortEssay,
+  cet6: shortEssay,
+  ielts: 'Argumentative essay. Focus on cohesion, precision and clear links between claims and reasons. Never infer a missing prompt.',
   academic: 'Academic writing. Check precision and hedging. Preserve technical terms and citations.',
   business: 'Business correspondence. Check courtesy and clarity of any request or next step.',
   daily: 'Everyday conversation. Preserve natural contractions, informal idioms and a personal tone.'
