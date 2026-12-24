@@ -294,13 +294,6 @@ button:disabled {
   text-underline-offset: 4px;
 }
 
-.beta {
-  margin-left: 8px;
-  padding-left: 16px;
-  border-left: 1px solid var(--line-strong);
-  color: var(--muted);
-}
-
 #learning, #learning[hidden] + #exampleButton {
   margin-left: auto;
 }
@@ -667,12 +660,16 @@ dialog h3 + p {
   color: var(--link);
 }
 
-#privacy, #exampleFooter p {
+#privacy, #sceneDisclaimer, #exampleFooter p {
   color: var(--muted);
 }
 
 #privacy {
   margin-top: 12px;
+}
+
+#sceneDisclaimer {
+  margin-top: 8px;
 }
 
 #jumpToReview {
@@ -1165,7 +1162,7 @@ dialog p, .essay-row span {
     gap: 4px;
   }
 
-  #learning svg, .beta {
+  #learning svg {
     display: none;
   }
 
@@ -1318,7 +1315,7 @@ dialog p, .essay-row span {
     font-size: 1.25rem;
   }
 
-  #saveStatus, #privacy, #exampleFooter p, .allowance {
+  #saveStatus, #privacy, #sceneDisclaimer, #exampleFooter p, .allowance {
     font-size: .8125rem;
   }
 

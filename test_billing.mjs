@@ -635,4 +635,27 @@ async function buyPack(site, name, { at = now } = {}) {
   for (const [method, path, status] of [['GET', '/api/billing', 404], ['GET', '/api/billing/webhook', 405], ['POST', '/api/billing/order', 405], ['GET', '/api/billing/constructor', 404]]) assert.equal((await site.call('ben', method, path)).status, status, path);
 }
 
+// The test-checkout notice and sandbox environment switch appear only for test_ client tokens.
+{
+  const textOf = node => typeof node === 'string' ? node : (node.textContent || '') + (node.children || []).map(textOf).join('');
+  globalThis.document = {
+    createElement(tag) {
+      return {
+        tag, textContent: '', className: '', dataset: {}, children: [],
+        append(...items) { this.children.push(...items); },
+        setAttribute() {}, addEventListener() {}
+      };
+    }
+  };
+  const { createBilling } = await import('./public/billing.js');
+  const billing = createBilling(() => {});
+  const tools = { wanted: '', say() {}, close() {}, redraw() {} };
+  const sandboxText = billing.section({ checkout: 'test_abc123' }, tools).map(textOf).join('\n');
+  const liveText = billing.section({ checkout: 'live_abc123' }, tools).map(textOf).join('\n');
+  assert.ok(sandboxText.includes('This is a test checkout.'), 'test_ token shows test checkout notice');
+  assert.ok(!liveText.includes('This is a test checkout.'), 'live_ token omits test checkout notice');
+  assert.ok(liveText.includes('1,500 words'), 'pre-checkout copy states the word-tier deduction rule');
+  delete globalThis.document;
+}
+
 console.log('Billing: ok');

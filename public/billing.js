@@ -5,6 +5,7 @@ import { t } from './i18n.js';
 
 const TEAM = 'hello@aswaveby.com';
 const WAIT = 2 * 60000;
+const isTestToken = token => typeof token === 'string' && token.startsWith('test_');
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const day = time => new Date(time).toLocaleDateString(t('zh-CN', 'en-US'), { year: 'numeric', month: 'long', day: 'numeric' });
 
@@ -30,7 +31,7 @@ function loadCheckout(token) {
     node.src = 'https://cdn.paddle.com/paddle/v2/paddle.js';
     node.onload = () => {
       try {
-        window.Paddle.Environment.set('sandbox');
+        if (isTestToken(token)) window.Paddle.Environment.set('sandbox');
         window.Paddle.Initialize({ token, eventCallback: event => listen?.(event) });
         resolve(window.Paddle);
       } catch (error) {
@@ -195,14 +196,16 @@ export function createBilling(reopen) {
       nodes.push(links);
     }
     if (checkout && !settling) {
-      nodes.push(element('p', t('这是测试结账，只能用测试卡，不会真的扣款。', 'This is a test checkout. It takes test cards only and charges nothing.')));
-      if (!plan) nodes.push(offer('Swash Pro', t('，每月 $6.99，自动续费，随时可以取消。每月 40 次批改，单篇最多 3,000 词。', ', $6.99 a month. Renews automatically, cancel any time. 40 reviews a month, up to 3,000 words each.'),
+      if (isTestToken(checkout)) {
+        nodes.push(element('p', t('这是测试结账，只能用测试卡，不会真的扣款。', 'This is a test checkout. It takes test cards only and charges nothing.')));
+      }
+      if (!plan) nodes.push(offer('Swash Pro', t('，每月 $6.99，自动续费，随时可以取消。每月 40 次批改，单篇最多 3,000 词（1,500 词内扣 1 次，1,501–3,000 词扣 2 次）。', ', $6.99 a month. Renews automatically, cancel any time. 40 reviews a month, up to 3,000 words each (1 review up to 1,500 words; 2 for 1,501–3,000).'),
         t('订阅 Pro', 'Get Pro'), 'pro', tools));
-      nodes.push(offer(t('批改包', 'Review Pack'), t('，$9.90 一次付清，不续费。30 次批改，单篇最多 3,000 词，购买后 12 个月内有效。', ', $9.90 once, never renews. 30 reviews, up to 3,000 words each, valid for 12 months.'),
+      nodes.push(offer(t('批改包', 'Review Pack'), t('，$9.90 一次付清，不续费。30 次批改，单篇最多 3,000 词（1,500 词内扣 1 次，1,501–3,000 词扣 2 次），购买后 12 个月内有效。', ', $9.90 once, never renews. 30 reviews, up to 3,000 words each (1 review up to 1,500 words; 2 for 1,501–3,000), valid for 12 months.'),
         t('购买批改包', 'Buy a pack'), 'pack', tools),
-      element('p', t('标价是美元，结账时可能另加税费，确认付款前会显示总额。', 'Prices are in US dollars. Tax may be added at checkout, and you’ll see the total before you pay.'), 'note'));
+      element('p', t('批改失败不扣次数。标价是美元，结账时可能另加税费，确认付款前会显示总额。', 'Failed reviews don’t count. Prices are in US dollars. Tax may be added at checkout, and you’ll see the total before you pay.'), 'note'));
     }
-    const refund = element('p', t('付款或续费后 14 天内可以全额退款，不用说明理由。写信到 ', 'You can get a full refund within 14 days of a purchase or renewal, no reason needed. Email '), 'note');
+    const refund = element('p', t('付款或续费后 14 天内可以全额退款（含已付税款），不用说明理由。可通过收据中的订单链接申请，或写信到 ', 'You can get a full refund (including any tax paid) within 14 days of a purchase or renewal, no reason needed. Use the order link in your receipt or email '), 'note');
     const mail = element('a', TEAM);
     mail.href = `mailto:${TEAM}?subject=${encodeURIComponent(t('Swash 退款申请', 'Swash refund request'))}`;
     refund.append(mail, t('，2 个工作日内回复。', ' and you’ll hear back within 2 business days.'));

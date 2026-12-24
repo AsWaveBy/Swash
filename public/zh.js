@@ -1,7 +1,6 @@
 // Static Chinese interface copy. Feature dialogs bring their own copy when first opened.
 export default {
   byAswaveby: 'Aswaveby 出品',
-  beta: '免费公测',
   essays: '我的作文',
   cards: '错题本',
   challenge: '每日挑战',
@@ -23,6 +22,7 @@ export default {
   storage: '作文、反馈和错题保存在此浏览器，共用设备的人也可能看到。可在「我的作文」中备份或清除。',
   privacySync: '已开启同步，作文、批改和错题也保存在你的账号里。',
   privacyPaid: '使用批改次数时，原文和结果会在服务器暂存，页面取回后立即删除，最多保留 1 小时。',
+  disclaimer: 'IELTS 是其权利人的注册商标，大学英语四级（CET-4）和六级（CET-6）由中国相关主管部门组织实施。Swash 和 ASWAVEBY LLC 与 IELTS 及其权利人、四六级考试主管部门没有任何关联或合作关系，也未获其授权、认可或背书。写作场景预设仅用于调整批改风格和预期篇幅，Swash 不提供备考课程、试题、官方评分或成绩预测。',
   sampleNote: '这是本地示例，不发送正文，不占用额度。改动不会写入你的草稿。',
   jump: '查看建议',
   suggestions: '批改建议',
@@ -34,8 +34,10 @@ export default {
   open: '试改完整示例',
   local: '不发送正文，不占用额度。',
   site: 'Aswaveby 官网',
-  policy: '隐私说明',
+  pricing: '价格',
+  policy: '隐私政策',
   terms: '使用条款',
+  refund: '退款政策',
   contact: '联系',
   close: '关闭',
   newEssay: '新建作文',

@@ -1,6 +1,6 @@
 import { validPreferences } from './scenes.js';
 import { t } from './i18n.js';
-import { localizedTitle } from './prompts.js?v=1.4.12';
+import { localizedTitle } from './prompts.js?v=1.4.13';
 
 // What a saved review may hold, not what one free review returns (MAX_ISSUES). Longer reviews and
 // notes on structure arrive later. A page that cannot read them would lock the whole library, so

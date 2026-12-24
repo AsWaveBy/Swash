@@ -52,7 +52,7 @@ async function setInterface(language) {
   if (language === 'zh') {
     let timer;
     try {
-      const resource = import('./zh.js?v=1.4.12' + (retry ? '&retry=' + Date.now() : ''));
+      const resource = import('./zh.js?v=1.4.13' + (retry ? '&retry=' + Date.now() : ''));
       const timeout = new Promise((_, reject) => { timer = setTimeout(reject, 12000); });
       chinese = (await Promise.race([resource, timeout])).default;
     } catch {
@@ -75,8 +75,8 @@ async function setInterface(language) {
   }
   document.title = t('Swash · 英语写作教练', 'Swash · English writing coach');
   document.querySelector('meta[name="description"]').content = t(
-    '用 Swash 练习英语写作。粘贴英文短文，选择中文或英文讲解，逐条决定怎么改。ASWAVEBY LLC 运营的免费公测，无需注册。',
-    'Practice writing in English with Swash. Get explanations in English or Chinese and choose which edits to make. Free public beta operated by ASWAVEBY LLC — no sign-up.'
+    '用 Swash 练习英语写作。粘贴英文短文，选择中文或英文讲解，逐条决定怎么改。由 ASWAVEBY LLC 运营，每天可免注册免费批改。',
+    'Practice writing in English with Swash. Get explanations in English or Chinese and choose which edits to make. Operated by ASWAVEBY LLC — free daily review with no sign-up.'
   );
   document.querySelector('#learning').setAttribute('aria-label', t('本机学习', 'Learning tools'));
   const titleInput = document.querySelector('#titleInput');

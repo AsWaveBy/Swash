@@ -3,12 +3,12 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="Practice writing in English with Swash. Get explanations in English or Chinese and choose which edits to make. Free public beta operated by ASWAVEBY LLC — no sign-up." />
+    <meta name="description" content="Practice writing in English with Swash. Get explanations in English or Chinese and choose which edits to make. Operated by ASWAVEBY LLC — free daily review with no sign-up." />
     <link rel="canonical" href="https://swash.aswaveby.com/" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Aswaveby" />
     <meta property="og:title" content="Swash · English writing coach · Aswaveby" />
-    <meta property="og:description" content="Paste an English draft, read the reason for each suggested edit in English or Chinese, and decide what to change. Free public beta by ASWAVEBY LLC." />
+    <meta property="og:description" content="Paste an English draft, read the reason for each suggested edit in English or Chinese, and decide what to change. Operated by ASWAVEBY LLC." />
     <meta property="og:url" content="https://swash.aswaveby.com/" />
     <meta property="og:image" content="https://aswaveby.com/assets/swash/share-en.png" />
     <meta name="theme-color" content="#0067CE" />
@@ -37,15 +37,15 @@
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="apple-touch-icon" href="icon-192.png" />
     <!-- An installed worker can serve its old assets on the first visit to a new deep link. -->
-    <link rel="preload" as="style" href="styles.css?v=1.4.12" />
-    <noscript><link rel="stylesheet" href="styles.css?v=1.4.12" /></noscript>
+    <link rel="preload" as="style" href="styles.css?v=1.4.13" />
+    <noscript><link rel="stylesheet" href="styles.css?v=1.4.13" /></noscript>
     <script type="importmap">
       {
         "imports": {
-          "./i18n.js": "./i18n.js?v=1.4.12",
-          "./limits.js": "./limits.js?v=1.4.12",
-          "./essay.js?v=1.4": "./essay.js?v=1.4.12",
-          "./actions.js?v=1.4": "./actions.js?v=1.4.12"
+          "./i18n.js": "./i18n.js?v=1.4.13",
+          "./limits.js": "./limits.js?v=1.4.13",
+          "./essay.js?v=1.4": "./essay.js?v=1.4.13",
+          "./actions.js?v=1.4": "./actions.js?v=1.4.13"
         }
       }
     </script>
@@ -87,7 +87,7 @@
         document.head.append(link);
       });
       try {
-        await Promise.all([styles, import('./app.js?v=1.4.12')]);
+        await Promise.all([styles, import('./app.js?v=1.4.13')]);
         clearTimeout(timeout);
         panel.remove();
         document.documentElement.classList.remove('starting');
@@ -100,7 +100,6 @@
       <div class="topbar-inner">
         <span class="brand"><img src="logo.svg" alt="" width="32" height="32" />Swash</span>
         <a class="brand-by" href="https://aswaveby.com/" data-path="" data-copy="byAswaveby">by Aswaveby</a>
-        <span class="beta" data-copy="beta">Free beta</span>
         <nav id="learning" aria-label="Learning tools">
           <button id="openLibrary" type="button" aria-haspopup="dialog">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 10h18"/></svg>
@@ -195,6 +194,7 @@
             <button id="quotaExport" type="button" class="secondary" aria-haspopup="dialog"></button>
           </div>
           <p id="privacy"><span data-copy="privacy">Only when you select Review this essay does Swash send your full draft, writing context, level and explanation language to OpenAI, through a backend service operated by ASWAVEBY LLC. Leave out sensitive details.</span><br /><span data-copy="storage">Your essays, feedback and practice cards are saved in this browser and visible to others using this profile. Back up or delete them in My essays.</span><span id="privacyPaid" hidden><br /><span data-copy="privacyPaid">With review credits, your draft and its result wait on our server until this page has them, for one hour at most, and are then deleted.</span></span><span id="privacySync" hidden><br /><span data-copy="privacySync">Sync is on. Your essays, feedback and practice cards are also stored in your account.</span></span></p>
+          <p id="sceneDisclaimer" data-copy="disclaimer">IELTS is a registered trademark of its respective owners, and CET-4 / CET-6 are administered by the relevant authorities in China. Swash and ASWAVEBY LLC are not affiliated with, authorized or endorsed by, or connected to IELTS, its owners, or the CET examination authorities. Writing context presets only adjust feedback style and expected length — Swash does not provide test-prep courses, exam questions, official scores or score predictions.</p>
         </div>
         <div id="exampleFooter" hidden>
           <p data-copy="sampleNote">This sample stays in your browser. It uses no quota and leaves your drafts untouched.</p>
@@ -236,8 +236,10 @@
     <footer>
       <span>© 2026 ASWAVEBY LLC</span>
       <a href="https://aswaveby.com/" data-path="" data-copy="site">Aswaveby</a>
+      <a href="https://aswaveby.com/pricing/" data-path="pricing/" data-copy="pricing">Pricing</a>
       <a href="https://aswaveby.com/privacy/" data-path="privacy/" data-copy="policy">Privacy</a>
       <a href="https://aswaveby.com/terms/" data-path="terms/" data-copy="terms">Terms</a>
+      <a href="https://aswaveby.com/refund/" data-path="refund/" data-copy="refund">Refund</a>
       <a href="https://aswaveby.com/contact/" data-path="contact/" data-copy="contact">Contact</a>
       <a href="mailto:hello@aswaveby.com">hello@aswaveby.com</a>
       <a href="https://github.com/AsWaveBy/Swash">GitHub</a>

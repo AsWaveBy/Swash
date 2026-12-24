@@ -1,7 +1,7 @@
 // Keeps this browser and the account's cloud copy in step. The browser always saves first.
 // Order matters: the library is written before the bookkeeping, so an interruption only repeats work.
 import { newEssay } from './essay.js?v=1.4';
-import { asCopy, describe, isBlank, local, merge, read } from './merge.js?v=1.4.12';
+import { asCopy, describe, isBlank, local, merge, read } from './merge.js?v=1.4.13';
 
 const KEY = 'swash-sync';
 const GONE = 'swash-sync-gone';
