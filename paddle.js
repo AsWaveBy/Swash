@@ -1,8 +1,10 @@
-// The payment provider's API and signatures. Sandbox only: live credentials count as missing.
+// The payment provider's API and signatures. The API key decides between sandbox and live. The client token
+// has to be from the same side: a mix counts as not set up.
 import { isTester } from './http.js';
 
-const API = 'https://sandbox-api.paddle.com';
-const SANDBOX = true;
+const LIVE = { key: /^pdl_live_/, token: /^live_\w+$/, api: 'https://api.paddle.com' };
+const SANDBOX = { key: /^pdl_sdbx_/, token: /^test_\w+$/, api: 'https://sandbox-api.paddle.com' };
+const sideOf = env => [LIVE, SANDBOX].find(({ key }) => key.test(env.PADDLE_API_KEY ?? ''));
 const TIMEOUT = 10000;
 const TOLERANCE = 60; // seconds
 export const CURRENCY = 'USD';
@@ -16,12 +18,12 @@ export function productOf(env, price) {
   return price && [['pro', env.PADDLE_PRICE_PRO], ['pack', env.PADDLE_PRICE_PACK]].find(([, id]) => id === price)?.[0] || null;
 }
 
-export const hasKey = env => /_sdbx/.test(env.PADDLE_API_KEY ?? '');
+export const hasKey = env => Boolean(sideOf(env));
 
 // Everything a purchase needs, or null.
 function settings(env) {
   const { PADDLE_CLIENT_TOKEN: token, PADDLE_PRICE_PRO: pro, PADDLE_PRICE_PACK: pack } = env;
-  return hasKey(env) && env.PADDLE_WEBHOOK_SECRET && /^test_\w+$/.test(token ?? '')
+  return sideOf(env)?.token.test(token ?? '') && env.PADDLE_WEBHOOK_SECRET
     && [pro, pack].every(id => /^pri_[a-z\d]{26}$/.test(id ?? '')) && pro !== pack
     ? { token, prices: { pro, pack } } : null;
 }
@@ -30,13 +32,14 @@ function settings(env) {
 export const checkoutFor = (env, email) => env.CHECKOUT === 'testers' && isTester(env, email) ? settings(env) : null;
 
 // Tests and our own purchases stay out of revenue and customer numbers.
-export const isInternal = (env, email) => SANDBOX || isTester(env, email);
+export const isInternal = (env, email) => sideOf(env) !== LIVE || isTester(env, email);
 
 // Returns { data } or { code }, never throws. "failed" also covers no answer in time.
 export async function paddle(env, method, path, body) {
-  if (!hasKey(env)) return { code: 'failed' };
+  const side = sideOf(env);
+  if (!side) return { code: 'failed' };
   try {
-    const response = await fetch(API + path, {
+    const response = await fetch(side.api + path, {
       method, redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT), body: body && JSON.stringify(body),
       headers: { authorization: 'Bearer ' + env.PADDLE_API_KEY, 'content-type': 'application/json', 'paddle-version': '1' }
     });
@@ -45,6 +48,45 @@ export async function paddle(env, method, path, body) {
   } catch {
     return { code: 'failed' };
   }
+}
+
+// The addresses notifications come from. They can change, so the list is fetched and never written down here.
+const LIST_LIFE = 3600000;
+const LIST_RETRY = 60000;
+const lists = new Map();
+
+async function loadAddresses(api) {
+  try {
+    // Public, so it works even when the key has expired.
+    const response = await fetch(api + '/ips', { redirect: 'manual', signal: AbortSignal.timeout(3000) });
+    const ranges = response.ok && (await response.json()).data?.ipv4_cidrs;
+    return Array.isArray(ranges) && ranges.length && ranges.every(range => /^(\d{1,3}\.){3}\d{1,3}\/\d{1,2}$/.test(range)) ? ranges : null;
+  } catch {
+    return null;
+  }
+}
+
+const number = ip => ip.split('.').reduce((sum, part) => sum * 256 + Number(part), 0);
+function within(ip, range) {
+  const [first, bits] = range.split('/');
+  const size = 2 ** (32 - Number(bits));
+  return Math.floor(number(ip) / size) === Math.floor(number(first) / size);
+}
+
+// Whether a notification comes from the provider's network. null: the list has never loaded, so it can't be told.
+// An address that isn't listed makes it look again, at most once a minute. If that fails, the last list still counts.
+export async function fromProvider(env, ip, now = Date.now()) {
+  const { api } = sideOf(env);
+  let list = lists.get(api);
+  const listed = () => /^(\d{1,3}\.){3}\d{1,3}$/.test(ip ?? '') && list.ranges.some(range => within(ip, range));
+  if (list && now - list.loaded < LIST_LIFE && listed()) return true;
+  if (!list || now - list.tried >= LIST_RETRY) {
+    const ranges = await loadAddresses(api);
+    if (ranges) list = { ranges, loaded: now, tried: now };
+    else if (list) list = { ...list, tried: now };
+    if (list) lists.set(api, list);
+  }
+  return list ? listed() : null;
 }
 
 const bytes = text => new TextEncoder().encode(text);

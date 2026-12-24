@@ -12,6 +12,7 @@ const HOUR = 3600000;
 const MINUTE = 60000;
 const DAY = 86400000;
 const SECRET = 'pdl_ntfset_test_secret';
+const HOME = '203.0.113.7'; // where the pretend provider sends from
 const PRO = 'pri_' + 'a'.repeat(26);
 const PACK = 'pri_' + 'b'.repeat(26);
 let now = Date.UTC(2027, 0, 15, 12);
@@ -35,11 +36,17 @@ function shop(settings = {}) {
   // The provider: remembers orders, and answers as its documentation describes.
   const orders = new Map();
   const calls = [];
-  const provider = { down: false, events: [] };
+  const provider = { down: false, events: [], ranges: [HOME + '/32'], lists: 0 };
+  const base = env.PADDLE_API_KEY.startsWith('pdl_live_') ? 'https://api.paddle.com' : 'https://sandbox-api.paddle.com';
   globalThis.fetch = async (url, init) => {
-    const path = url.replace('https://sandbox-api.paddle.com', '');
-    assert.ok(path.startsWith('/'), 'only the sandbox is ever called: ' + url);
-    assert.equal(init.headers.authorization, 'Bearer pdl_sdbx_apikey_1');
+    assert.ok(url.startsWith(base + '/'), 'only the side the key belongs to is ever called: ' + url);
+    const path = url.slice(base.length);
+    if (path === '/ips') {
+      provider.lists++;
+      assert.equal(init.headers, undefined, 'the key is not sent for a public list');
+      return provider.down ? Response.json({}, { status: 500 }) : Response.json({ data: { ipv4_cidrs: provider.ranges } });
+    }
+    assert.equal(init.headers.authorization, 'Bearer ' + env.PADDLE_API_KEY);
     const body = init.body && JSON.parse(init.body);
     calls.push([init.method, path, body]);
     if (provider.down) throw new Error('down');
@@ -71,12 +78,12 @@ function shop(settings = {}) {
       headers: { ...(name && { cookie: cookies[name] }), origin: 'https://swash.test', 'content-type': 'application/json', ...headers } }), env);
     return { status: response.status, headers: response.headers, ...(response.headers.get('content-type')?.includes('json') ? await response.json() : { text: await response.text() }) };
   };
-  const deliver = async (event, { secret = SECRET, at = now, change = text => text, header } = {}) => {
+  const deliver = async (event, { secret = SECRET, at = now, change = text => text, header, ip = HOME } = {}) => {
     const text = JSON.stringify(event);
     const ts = Math.floor(at / 1000);
     const h1 = createHmac('sha256', secret).update(`${ts}:${text}`).digest('hex');
     const response = await worker.fetch(new Request('https://swash.test/api/billing/webhook', { method: 'POST', body: change(text),
-      headers: { 'content-type': 'application/json', 'paddle-signature': header ?? `ts=${ts};h1=${h1}` } }), env);
+      headers: { 'content-type': 'application/json', 'paddle-signature': header ?? `ts=${ts};h1=${h1}`, ...(ip && { 'cf-connecting-ip': ip }) } }), env);
     return response.status;
   };
   const all = (sql, ...args) => db.prepare(sql).all(...args).map(row => ({ ...row }));
@@ -635,7 +642,73 @@ async function buyPack(site, name, { at = now } = {}) {
   for (const [method, path, status] of [['GET', '/api/billing', 404], ['GET', '/api/billing/webhook', 405], ['POST', '/api/billing/order', 405], ['GET', '/api/billing/constructor', 404]]) assert.equal((await site.call('ben', method, path)).status, status, path);
 }
 
-// The test-checkout notice and sandbox environment switch appear only for test_ client tokens.
+// Live: the same rules with live credentials, and still only for testers. Their orders stay out of the numbers, a customer's count.
+const LIVE = { PADDLE_API_KEY: 'pdl_live_apikey_1', PADDLE_CLIENT_TOKEN: 'live_abc123' };
+{
+  // Nothing is known about where live notifications come from until the list has loaded once.
+  const site = shop(LIVE);
+  const early = transaction('transaction.completed', { user: 'zoe' });
+  site.provider.down = true;
+  assert.equal(await site.deliver(early), 503, 'sent again later');
+  site.provider.down = false;
+  assert.deepEqual([await site.deliver(early), await site.left('zoe'), site.provider.lists], [200, [['pack', 30]], 2]);
+
+  assert.deepEqual([(await site.account('ann')).checkout, (await site.account('ann')).customer], ['live_abc123', undefined]);
+  assert.deepEqual([(await site.account('zoe')).checkout, (await site.account('zoe')).customer, (await site.buy('zoe', 'pro')).code], [undefined, undefined, 'closed'], 'not open to customers yet');
+  const { sub } = await subscribe(site, 'ann');
+  assert.deepEqual([await site.left('ann'), (await site.account('ann')).customer], [[['pro', 40]], 'ctm_1']);
+  assert.deepEqual(site.all('SELECT user_id, internal FROM payments ORDER BY user_id'), [{ user_id: 'ann', internal: 1 }, { user_id: 'zoe', internal: 0 }]);
+  assert.match((await site.call('ann', 'GET', '/api/billing/portal?to=cancel')).headers.get('location'), /cancel_subscription/);
+  assert.deepEqual(site.calls.at(-1), ['POST', '/customers/ctm_1/portal-sessions', { subscription_ids: [sub] }]);
+
+  for (const settings of [{ ...LIVE, CHECKOUT: 'off' }, { ...LIVE, PADDLE_CLIENT_TOKEN: 'test_abc123' }, { ...LIVE, PADDLE_API_KEY: 'pdl_sdbx_apikey_1' }, { ...LIVE, PADDLE_API_KEY: 'x_pdl_live_1' }, { ...LIVE, PADDLE_WEBHOOK_SECRET: '' }]) {
+    const closed = shop(settings);
+    assert.deepEqual([(await closed.account('ann')).checkout, (await closed.buy('ann', 'pro')).code, closed.calls.length], [undefined, 'closed', 0], JSON.stringify(settings));
+  }
+  assert.equal(await shop({ ...LIVE, PADDLE_API_KEY: '' }).deliver(early), 503, 'without a key it is not set up');
+}
+
+// Notifications are taken only from the provider's own addresses. A good signature from anywhere else is not enough.
+{
+  const site = shop(LIVE);
+  now += 2 * HOUR; // the list from before is old by now
+  const item = transaction('transaction.completed', { user: 'ann' });
+  assert.equal(await site.deliver(item), 200);
+  assert.equal(site.provider.lists, 1);
+  for (const ip of ['198.51.100.1', '203.0.113.8', '', '2001:db8::1', '203.0.113.7, 198.51.100.1']) assert.equal(await site.deliver(item, { ip }), 403, ip);
+  assert.equal(site.provider.lists, 1, 'strangers cannot make it fetch over and over');
+  // A new address works once the list says so, without waiting an hour. Whole ranges work too.
+  site.provider.ranges = [HOME + '/32', '198.51.100.0/30'];
+  now += 2 * MINUTE;
+  assert.deepEqual([await site.deliver(item, { ip: '198.51.100.3' }), await site.deliver(item, { ip: '198.51.100.4' }), site.provider.lists], [200, 403, 2]);
+  // The list can't be fetched, or makes no sense: the last good one still counts.
+  now += 2 * HOUR;
+  site.provider.down = true;
+  assert.deepEqual([await site.deliver(item), await site.deliver(item, { ip: '192.0.2.1' })], [200, 403]);
+  site.provider.down = false;
+  for (const ranges of [[], ['everyone'], undefined]) {
+    site.provider.ranges = ranges;
+    now += 2 * HOUR;
+    assert.deepEqual([await site.deliver(item), await site.deliver(item, { ip: '192.0.2.1' })], [200, 403]);
+  }
+}
+
+// The provider's script: the sandbox switch only for test_ tokens, and the customer number only once there is one.
+{
+  const seen = [];
+  globalThis.location = { pathname: '/' };
+  globalThis.history = { replaceState() {} };
+  globalThis.window = { Paddle: { Environment: { set: name => seen.push(name) }, Initialize: ({ token, pwCustomer, eventCallback }) => { seen.push({ token, pwCustomer }); queueMicrotask(() => eventCallback({ name: 'checkout.closed' })); } } };
+  globalThis.document = { createElement: () => ({}), head: { append: node => queueMicrotask(node.onload) } };
+  for (const [i, args] of [['live_abc123', 'ctm_1'], ['live_abc123', undefined], ['test_abc123', undefined]].entries()) {
+    const { createBilling } = await import('./public/billing.js?case=' + i);
+    await createBilling(() => {}).resume('txn_1', ...args);
+  }
+  assert.deepEqual(seen, [{ token: 'live_abc123', pwCustomer: { id: 'ctm_1' } }, { token: 'live_abc123', pwCustomer: {} }, 'sandbox', { token: 'test_abc123', pwCustomer: {} }]);
+  for (const name of ['location', 'history', 'window', 'document']) delete globalThis[name];
+}
+
+// The test-checkout notice appears only for test_ client tokens.
 {
   const textOf = node => typeof node === 'string' ? node : (node.textContent || '') + (node.children || []).map(textOf).join('');
   globalThis.document = {

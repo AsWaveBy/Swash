@@ -1,6 +1,6 @@
 import { balance, proUntil } from './credits.js';
 import { isTester, json, network, readJson } from './http.js';
-import { currentPlan, hasPaid } from './ledger.js';
+import { currentPlan, customerOf, hasPaid } from './ledger.js';
 import { checkoutFor } from './paddle.js';
 
 const MINUTE = 60000;
@@ -170,9 +170,10 @@ export async function accountApi(request, env, url) {
     if (!user) return json({ open: mode(env) === 'on', email: null });
     const [credits, pro, plan, receipts] = await Promise.all([balance(env, user.id), proUntil(env, user.id), currentPlan(env, user.id), hasPaid(env, user.id)]);
     const shop = checkoutFor(env, user.email);
+    const customer = shop && await customerOf(env, user.id, plan);
     return json({ open: mode(env) === 'on', email: user.email, credits, pro,
       ...(plan && { plan: { status: plan.status, renewsAt: plan.renewsAt, cancelAt: plan.cancelAt } }),
-      ...(receipts && { receipts }), ...(shop && { checkout: shop.token }) });
+      ...(receipts && { receipts }), ...(shop && { checkout: shop.token }), ...(customer && { customer }) });
   }
   if (mode(env) === 'off') return json({ code: 'closed' }, 503);
   const { data, code } = await readJson(request, 1000);

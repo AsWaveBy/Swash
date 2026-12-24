@@ -1,4 +1,6 @@
-# Copy to .dev.vars, which git ignores. Sandbox credentials only: live ones are refused.
+# Copy to .dev.vars, which git ignores. Use sandbox credentials here (pdl_sdbx_ and test_).
+# The API key decides between sandbox and live, and the client token must be from the same side.
+# Live values (pdl_live_ and live_) belong in the Worker's settings, never in a file.
 # See docs/ARCHITECTURE.md for the other settings.
 ACCOUNTS=testers
 ACCOUNT_SECRET=at_least_32_random_characters_here

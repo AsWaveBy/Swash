@@ -44,19 +44,21 @@
 - `GET /api/account/export` 导出账号、次数、批改记录、付款记录和云端作文。
 - `test_sync.mjs` 除固定场景外，让三台设备随机写作、删除、断网、丢回复和中途崩溃，最后要求完全一致且不丢一个词。参数依次是种子、轮数、步数，例如 `node test_sync.mjs 7 90 100`。
 
-## 付款（内部测试，沙盒）
+## 付款（内部测试）
 
-- 只接 Paddle 沙盒。`paddle.js` 写死沙盒地址，正式环境的 key 和 token 一律当作没有配置。切换到正式环境需要改代码，不能只改变量。
+- 沙盒还是正式环境由 `PADDLE_API_KEY` 决定：`pdl_sdbx_` 走沙盒，`pdl_live_` 走正式环境（`paddle.js` 的 `SANDBOX` 和 `LIVE`）。`PADDLE_CLIENT_TOKEN` 必须来自同一边（`test_` 或 `live_`），混用等于没有配置。价格编号看不出属于哪边，换环境时要一起换。
 - 测试跑在单独的 Worker `swash-sandbox` 上，配置是 `wrangler.sandbox.jsonc`，数据库和密钥都是独立的，测试订单不会进真实账号。它的批改用 Workers AI，免费批改每天最多 20 次。沙盒通知不要指向线上服务。
 - 入口要同时满足：`CHECKOUT` 为 `testers`、邮箱在 `ACCOUNT_TESTERS` 里、下列设置齐全。`PADDLE_API_KEY`、`PADDLE_WEBHOOK_SECRET` 是加密变量，`PADDLE_CLIENT_TOKEN`、`PADDLE_PRICE_PRO`、`PADDLE_PRICE_PACK` 是普通变量。其他人看不到入口，页面也不加载结账脚本。`#buy-pro` 和 `#buy-pack` 会先要求登录。
 - `billing.js` 处理 `/api/billing/*`。订单由服务端创建，页面改不了价格和归属。每个账号每种商品最多一个未付订单，两个标签页不会付两次。`/order` 只读数据库，页面据此显示「正在确认」或「已到账」。`/portal` 跳到对方的客户门户，取消、换卡和收据都在那里，关闭购买后仍可用。
-- `/webhook` 用收到的原始字节验签，时间差超过 60 秒拒绝。全部写入成功才回 200，否则等对方重发。处理的七种事件见 `ledger.js` 的 `EVENTS`。
+- `/webhook` 先核对来源 IP（`cf-connecting-ip`），再验签。名单从对应环境的 `/ips` 获取，不写在代码里，一小时更新一次。遇到名单外的地址会重新获取，最多每分钟一次，仍不在名单里就回 403。获取失败时沿用上一份，从来没有拿到过就回 503，等对方重发。
+- 验签用收到的原始字节，时间差超过 60 秒拒绝。全部写入成功才回 200，否则等对方重发。处理的七种事件见 `ledger.js` 的 `EVENTS`。
 - `ledger.js` 把事件写成账本（`payments`、`subscriptions`、`adjustments`、`billing_events`）和次数（`grants`），表在 `migrations/0004_billing.sql`。归属只看下单时写入的 `user_id`，不看付款邮箱。先按事件去重，再靠 `grants` 的唯一约束保证每笔付款、每个订阅周期只发一次。`version` 是微秒级事件时间，旧消息不覆盖新消息，已取消的订阅不会复活。
 - 商品、数量、币种和金额与 `PRODUCTS` 不符，或者找不到归属时，不发次数，记入 `billing_issues` 并发邮件给 hello@aswaveby.com。原因修好后可以在后台重发同一条事件。
 - 全额退款从提交申请起停用对应次数，申请被驳回就恢复。拒付同样停用，并在 `users.disputed_at` 标记账号。最近一期 Pro 全额退款获批后，会立即取消订阅，避免继续扣款。
 - 续费扣款失败时，新一期次数不发，上一期没用完的也随旧周期结束。`PAST_DUE_DAYS`（0 到 30，默认 7）决定同步等功能再保留几天。删除账号前要先取消订阅。账本在删除账号后保留，只留不含邮箱的编号，满 3 年由每天的定时任务删除（`dropOld`），还没结束的订阅不删。
 - 每日核对（`checkEvents`，和清理共用定时任务）：取最近 7 天的事件列表，跳过最近 1 小时，数据库里没有的按收到通知一样处理，再发邮件说明补了哪些。读不懂的事件记为 `event_failed`，核对本身失败记为 `check_failed`，都只提醒一次。API key 需要 `notification.read` 权限。
 - 沙盒订单和测试账号的订单都标 `internal = 1`，统计收入和客户数时排除。
+- 页面加载结账脚本时，把账号对应的 Paddle 客户编号（`ctm_`）作为 `pwCustomer` 传入，供 Paddle Retain 识别，还没买过就传空对象。脚本只在购买或打开付款链接时加载，所以 Retain 的站内提示只会出现在这些时候。
 - `node scripts/paddle_setup.mjs` 按 `PRODUCTS` 创建或找回两个商品，只打印价格编号。`test_billing.mjs` 覆盖以上规则，并用打乱顺序、重复投递的事件反复核对结果。
 
 ## 保存与离线

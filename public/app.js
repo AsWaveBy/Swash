@@ -1443,7 +1443,7 @@ $('#languageButton').disabled = false;
 renderQuota();
 refreshStatus();
 refreshAccount().then(() => {
-  if (paymentLink && billing && account.checkout) billing.resume(paymentLink, account.checkout).catch(() => {});
+  if (paymentLink && billing && account.checkout) billing.resume(paymentLink, account.checkout, account.customer).catch(() => {});
   else if (invited) openAccount();
   return resumeReview();
 }).catch(() => {});

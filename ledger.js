@@ -220,6 +220,10 @@ export async function currentPlan(env, user) {
   return row && { id: row.id, customer: row.customer_id, status: row.status, renewsAt: row.renews_at, cancelAt: row.cancel_at };
 }
 
+// Who the account is to the provider: its plan's customer, or the one on its latest payment.
+export const customerOf = async (env, user, plan) => plan?.customer ?? (await env.DB.prepare(`SELECT customer_id FROM payments
+  WHERE user_id = ?1 AND customer_id IS NOT NULL ORDER BY created_at DESC LIMIT 1`).bind(user).first())?.customer_id;
+
 // Payment records are kept for three years, as the privacy policy says. A subscription stays as long as it exists.
 export function dropOld(env) {
   const limit = addMonths(Date.now(), -36);

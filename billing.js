@@ -1,8 +1,8 @@
 // Buying, the billing pages and payment notifications. What the page says about a payment is never trusted.
 import { currentUser } from './account.js';
 import { json, readJson } from './http.js';
-import { EVENTS, applyEvent, currentPlan, openIssue } from './ledger.js';
-import { PRODUCTS, checkoutFor, hasKey, isInternal, paddle, signed } from './paddle.js';
+import { EVENTS, applyEvent, currentPlan, customerOf, openIssue } from './ledger.js';
+import { PRODUCTS, checkoutFor, fromProvider, hasKey, isInternal, paddle, signed } from './paddle.js';
 
 const EVENT_BYTES = 512 * 1024;
 const TEAM = 'hello@aswaveby.com';
@@ -70,8 +70,7 @@ async function portal(request, env, url) {
   const user = await currentUser(request, env);
   if (!user) return sorry(401);
   const plan = await currentPlan(env, user.id);
-  const customer = plan?.customer ?? (await env.DB.prepare(`SELECT customer_id FROM payments
-    WHERE user_id = ?1 AND customer_id IS NOT NULL ORDER BY created_at DESC LIMIT 1`).bind(user.id).first())?.customer_id;
+  const customer = await customerOf(env, user.id, plan);
   if (!customer) return sorry(404);
   const { data } = await paddle(env, 'POST', `/customers/${customer}/portal-sessions`, plan ? { subscription_ids: [plan.id] } : {});
   const links = data?.urls.subscriptions?.find(item => item.id === plan?.id);
@@ -97,7 +96,9 @@ async function stop(env, subscription) {
 
 // Answers 200 only once everything is stored. Any failure makes the provider deliver it again.
 async function webhook(request, env, context) {
-  if (!env.PADDLE_WEBHOOK_SECRET) return json({ code: 'closed' }, 503);
+  if (!hasKey(env) || !env.PADDLE_WEBHOOK_SECRET) return json({ code: 'closed' }, 503);
+  const known = await fromProvider(env, request.headers.get('cf-connecting-ip'));
+  if (!known) return known === null ? json({ code: 'unavailable' }, 503) : json({ code: 'invalid' }, 403);
   if (Number(request.headers.get('content-length')) > EVENT_BYTES) return json({ code: 'too_large' }, 413);
   const body = new Uint8Array(await request.arrayBuffer());
   if (body.length > EVENT_BYTES) return json({ code: 'too_large' }, 413);

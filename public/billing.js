@@ -25,14 +25,15 @@ async function ask(path, body) {
 let script;
 let listen;
 // The provider's script loads on the first purchase, never for visitors. It can be set up only once per page.
-function loadCheckout(token) {
+function loadCheckout(token, customer) {
   script ??= new Promise((resolve, reject) => {
     const node = element('script');
     node.src = 'https://cdn.paddle.com/paddle/v2/paddle.js';
     node.onload = () => {
       try {
         if (isTestToken(token)) window.Paddle.Environment.set('sandbox');
-        window.Paddle.Initialize({ token, eventCallback: event => listen?.(event) });
+        // The provider's own customer number, once there is one, so Retain can tell who is signed in.
+        window.Paddle.Initialize({ token, pwCustomer: customer ? { id: customer } : {}, eventCallback: event => listen?.(event) });
         resolve(window.Paddle);
       } catch (error) {
         reject(error);
@@ -104,7 +105,7 @@ export function createBilling(reopen) {
         return tools.redraw();
       }
       if (code) return tools.say(explain(code));
-      const paddle = await loadCheckout(tools.token);
+      const paddle = await loadCheckout(tools.token, tools.customer);
       // An open modal window would cover the checkout.
       tools.close();
       busy = false;
@@ -174,9 +175,9 @@ export function createBilling(reopen) {
 
   // tools: say(text), close(), redraw() with fresh data, wanted
   function section(account, tools) {
-    const { plan, pro, checkout, receipts } = account;
+    const { plan, pro, checkout, customer, receipts } = account;
     if (!plan && !checkout && !receipts) return [];
-    tools.token = checkout;
+    Object.assign(tools, { token: checkout, customer });
     const nodes = [element('h3', t('订阅与购买', 'Plan and purchases'))];
     // Nothing more to buy until this payment is settled.
     const settling = Boolean(notice?.order);
@@ -213,9 +214,9 @@ export function createBilling(reopen) {
   }
 
   // A payment link from an email. The provider's script opens it by itself from the address.
-  async function resume(order, token) {
+  async function resume(order, token, customer) {
     const visited = visit(() => {});
-    await loadCheckout(token);
+    await loadCheckout(token, customer);
     history.replaceState(null, '', location.pathname);
     await finish(order, await visited);
   }
