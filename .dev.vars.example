@@ -11,3 +11,6 @@ PADDLE_WEBHOOK_SECRET=
 PADDLE_CLIENT_TOKEN=
 PADDLE_PRICE_PRO=
 PADDLE_PRICE_PACK=
+# Live Worker only. Use the ID (dsc_...) of the internal 100% pack discount, never the buyer's code.
+# Leave blank in the sandbox. Without this ID, live checkout stays closed.
+PADDLE_INTERNAL_DISCOUNT_ID=

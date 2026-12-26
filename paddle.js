@@ -20,12 +20,25 @@ export function productOf(env, price) {
 
 export const hasKey = env => Boolean(sideOf(env));
 
+export const internalDiscount = env => sideOf(env) === LIVE && /^dsc_[a-z\d]{26}$/.test(env.PADDLE_INTERNAL_DISCOUNT_ID ?? '')
+  ? env.PADDLE_INTERNAL_DISCOUNT_ID : null;
+
+// The draft we open and the payment we honor must have the same single item and unit price.
+export function matchesItem(data, product) {
+  const item = data.items?.[0];
+  const unit = item?.price?.unit_price;
+  return data.items?.length === 1 && item?.quantity === 1 && data.currency_code === CURRENCY
+    && unit?.currency_code === CURRENCY && unit.amount === String(PRODUCTS[product].amount);
+}
+
 // Everything a purchase needs, or null.
 function settings(env) {
   const { PADDLE_CLIENT_TOKEN: token, PADDLE_PRICE_PRO: pro, PADDLE_PRICE_PACK: pack } = env;
-  return sideOf(env)?.token.test(token ?? '') && env.PADDLE_WEBHOOK_SECRET
+  const side = sideOf(env);
+  if (side === LIVE && !internalDiscount(env)) return null;
+  return side?.token.test(token ?? '') && env.PADDLE_WEBHOOK_SECRET
     && [pro, pack].every(id => /^pri_[a-z\d]{26}$/.test(id ?? '')) && pro !== pack
-    ? { token, prices: { pro, pack } } : null;
+    ? { token, prices: side === LIVE ? { pack } : { pro, pack } } : null;
 }
 
 // CHECKOUT: "testers" opens it for the addresses in ACCOUNT_TESTERS, anything else is off.
@@ -34,7 +47,7 @@ export const checkoutFor = (env, email) => env.CHECKOUT === 'testers' && isTeste
 // Tests and our own purchases stay out of revenue and customer numbers.
 export const isInternal = (env, email) => sideOf(env) !== LIVE || isTester(env, email);
 
-// Returns { data } or { code }, never throws. "failed" also covers no answer in time.
+// Keep the HTTP status even when an upstream error isn't JSON. Never forward the raw response.
 export async function paddle(env, method, path, body) {
   const side = sideOf(env);
   if (!side) return { code: 'failed' };
@@ -43,8 +56,8 @@ export async function paddle(env, method, path, body) {
       method, redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT), body: body && JSON.stringify(body),
       headers: { authorization: 'Bearer ' + env.PADDLE_API_KEY, 'content-type': 'application/json', 'paddle-version': '1' }
     });
-    const { data, error } = await response.json();
-    return response.ok && data ? { data } : { code: error?.code ?? 'failed' };
+    const { data, error } = await response.json().catch(() => null) ?? {};
+    return response.ok && data ? { data, status: response.status } : { code: error?.code ?? 'failed', status: response.status };
   } catch {
     return { code: 'failed' };
   }

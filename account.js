@@ -173,7 +173,8 @@ export async function accountApi(request, env, url) {
     const customer = shop && await customerOf(env, user.id, plan);
     return json({ open: mode(env) === 'on', email: user.email, credits, pro,
       ...(plan && { plan: { status: plan.status, renewsAt: plan.renewsAt, cancelAt: plan.cancelAt } }),
-      ...(receipts && { receipts }), ...(shop && { checkout: shop.token }), ...(customer && { customer }) });
+      ...(receipts && { receipts }), ...(shop && { checkout: shop.token, checkoutProducts: Object.keys(shop.prices) }),
+      ...(customer && { customer }) });
   }
   if (mode(env) === 'off') return json({ code: 'closed' }, 503);
   const { data, code } = await readJson(request, 1000);

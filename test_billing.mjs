@@ -51,8 +51,10 @@ function shop(settings = {}) {
     calls.push([init.method, path, body]);
     if (provider.down) throw new Error('down');
     const reply = (data, status = 200) => Response.json(data.code ? { error: data } : { data }, { status });
+    if (provider.transactionReply && path.startsWith('/transactions')) return reply(...provider.transactionReply);
     if (path === '/transactions') {
-      const order = { id: make('txn'), status: 'draft', custom_data: body.custom_data, items: [{ price: { id: body.items[0].price_id }, quantity: 1 }] };
+      const order = { id: make('txn'), status: 'draft', origin: 'api', custom_data: body.custom_data, currency_code: 'USD',
+        collection_mode: body.collection_mode, items: body.items.map(({ price_id, quantity }) => ({ price: price(price_id, price_id === PRO ? 699 : 990), quantity })) };
       orders.set(order.id, order);
       return reply(order, 201);
     }
@@ -413,6 +415,7 @@ async function buyPack(site, name, { at = now } = {}) {
   assert.equal((await site.buy(null, 'pro')).status, 401);
   assert.deepEqual([(await site.buy('zoe', 'pro')).code, (await site.account('zoe')).checkout, (await site.account(null)).checkout], ['closed', undefined, undefined]);
   assert.equal((await site.account('ann')).checkout, 'test_abc123');
+  assert.deepEqual((await site.account('ann')).checkoutProducts, ['pro', 'pack']);
   assert.equal((await site.call('ann', 'POST', '/api/billing/checkout', { product: 'pro' }, { origin: 'https://evil.test' })).status, 403);
   for (const body of [{ product: 'free' }, { product: 'constructor' }, {}]) assert.equal((await site.call('ann', 'POST', '/api/billing/checkout', body)).status, 400);
   const tabs = await Promise.all([site.buy('ann', 'pro'), site.buy('ann', 'pro'), site.buy('ann', 'pro')]);
@@ -642,8 +645,9 @@ async function buyPack(site, name, { at = now } = {}) {
   for (const [method, path, status] of [['GET', '/api/billing', 404], ['GET', '/api/billing/webhook', 405], ['POST', '/api/billing/order', 405], ['GET', '/api/billing/constructor', 404]]) assert.equal((await site.call('ben', method, path)).status, status, path);
 }
 
-// Live: the same rules with live credentials, and still only for testers. Their orders stay out of the numbers, a customer's count.
-const LIVE = { PADDLE_API_KEY: 'pdl_live_apikey_1', PADDLE_CLIENT_TOKEN: 'live_abc123' };
+// Live: testers can buy a pack only. Existing Pro plans and full-price orders are still honored.
+const DISCOUNT = make('dsc');
+const LIVE = { PADDLE_API_KEY: 'pdl_live_apikey_1', PADDLE_CLIENT_TOKEN: 'live_abc123', PADDLE_INTERNAL_DISCOUNT_ID: DISCOUNT };
 {
   // Nothing is known about where live notifications come from until the list has loaded once.
   const site = shop(LIVE);
@@ -653,19 +657,151 @@ const LIVE = { PADDLE_API_KEY: 'pdl_live_apikey_1', PADDLE_CLIENT_TOKEN: 'live_a
   site.provider.down = false;
   assert.deepEqual([await site.deliver(early), await site.left('zoe'), site.provider.lists], [200, [['pack', 30]], 2]);
 
-  assert.deepEqual([(await site.account('ann')).checkout, (await site.account('ann')).customer], ['live_abc123', undefined]);
-  assert.deepEqual([(await site.account('zoe')).checkout, (await site.account('zoe')).customer, (await site.buy('zoe', 'pro')).code], [undefined, undefined, 'closed'], 'not open to customers yet');
-  const { sub } = await subscribe(site, 'ann');
+  const tester = await site.account('ann');
+  const customer = await site.account('zoe');
+  assert.deepEqual([tester.checkout, tester.checkoutProducts, tester.customer], ['live_abc123', ['pack'], undefined]);
+  assert.ok(!JSON.stringify(tester).includes(DISCOUNT));
+  assert.deepEqual([customer.checkout, customer.checkoutProducts, customer.customer, (await site.buy('zoe', 'pack')).code], [undefined, undefined, undefined, 'closed']);
+  const blocked = await site.buy('ann', 'pro');
+  assert.deepEqual([blocked.status, blocked.code, site.calls], [403, 'closed', []]);
+
+  const sub = make('sub');
+  const period = month(now);
+  await site.deliver(subscription('subscription.created', { id: sub, user: 'ann', period }));
+  await site.deliver(transaction('transaction.completed', { user: 'ann', product: 'pro', subscription: sub, period, origin: 'subscription_recurring' }));
   assert.deepEqual([await site.left('ann'), (await site.account('ann')).customer], [[['pro', 40]], 'ctm_1']);
   assert.deepEqual(site.all('SELECT user_id, internal FROM payments ORDER BY user_id'), [{ user_id: 'ann', internal: 1 }, { user_id: 'zoe', internal: 0 }]);
   assert.match((await site.call('ann', 'GET', '/api/billing/portal?to=cancel')).headers.get('location'), /cancel_subscription/);
   assert.deepEqual(site.calls.at(-1), ['POST', '/customers/ctm_1/portal-sessions', { subscription_ids: [sub] }]);
 
-  for (const settings of [{ ...LIVE, CHECKOUT: 'off' }, { ...LIVE, PADDLE_CLIENT_TOKEN: 'test_abc123' }, { ...LIVE, PADDLE_API_KEY: 'pdl_sdbx_apikey_1' }, { ...LIVE, PADDLE_API_KEY: 'x_pdl_live_1' }, { ...LIVE, PADDLE_WEBHOOK_SECRET: '' }]) {
-    const closed = shop(settings);
-    assert.deepEqual([(await closed.account('ann')).checkout, (await closed.buy('ann', 'pro')).code, closed.calls.length], [undefined, 'closed', 0], JSON.stringify(settings));
+  for (const settings of [{ CHECKOUT: 'off' }, { PADDLE_CLIENT_TOKEN: 'test_abc123' }, { PADDLE_API_KEY: 'pdl_sdbx_apikey_1' }, { PADDLE_API_KEY: 'x_pdl_live_1' },
+    { PADDLE_WEBHOOK_SECRET: '' }, { PADDLE_INTERNAL_DISCOUNT_ID: undefined }, { PADDLE_INTERNAL_DISCOUNT_ID: 'dsc_bad' }]) {
+    const closed = shop({ ...LIVE, ...settings });
+    assert.deepEqual([(await closed.account('ann')).checkout, (await closed.buy('ann', 'pack')).code, closed.calls.length], [undefined, 'closed', 0], JSON.stringify(settings));
   }
   assert.equal(await shop({ ...LIVE, PADDLE_API_KEY: '' }).deliver(early), 503, 'without a key it is not set up');
+}
+
+// Only a safe reason reaches the browser. Failed reads must leave the original order open.
+{
+  const site = shop(LIVE);
+  const failed = async code => {
+    const { headers, ...response } = await site.buy('ann', 'pack');
+    assert.deepEqual(response, { status: 503, code });
+  };
+  const payments = () => site.all('SELECT id, status FROM payments');
+  site.provider.transactionReply = [{ code: 'forbidden', detail: 'fake private provider detail' }, 403];
+  await failed('checkout_auth');
+  assert.deepEqual(payments(), []);
+  site.provider.transactionReply = [{ id: make('txn'), status: 'draft', origin: 'api', collection_mode: 'automatic',
+    custom_data: { user_id: 'ann' }, currency_code: 'USD', items: items('pro') }, 201];
+  await failed('checkout_mismatch');
+  assert.deepEqual(payments(), []);
+  delete site.provider.transactionReply;
+  const { order } = await site.buy('ann', 'pack');
+  site.provider.transactionReply = [{ code: 'unauthorized' }, 401];
+  await failed('checkout_auth');
+  assert.deepEqual(payments(), [{ id: order, status: 'open' }]);
+  assert.deepEqual(site.calls.map(([method, path]) => [method, path]), [
+    ['POST', '/transactions'], ['POST', '/transactions'], ['POST', '/transactions'], ['GET', '/transactions/' + order]
+  ]);
+}
+
+// A payment link can resume this tester's own unfinished pack. It must never create a replacement.
+{
+  const site = shop(LIVE);
+  const { order, email } = await site.buy('ann', 'pack');
+  assert.deepEqual([email, site.calls[0]], ['ann@example.com',
+    ['POST', '/transactions', { items: [{ price_id: PACK, quantity: 1 }], collection_mode: 'automatic', custom_data: { user_id: 'ann' } }]]);
+  const resume = (name, id = order) => site.call(name, 'POST', '/api/billing/checkout', { product: 'pack', order: id });
+  const mine = await resume('ann');
+  assert.deepEqual([mine.status, mine.order, mine.email], [200, order, email]);
+  for (const result of [await resume('ben'), await resume('ann', make('txn')), await resume('ann', ''), await resume('ann', null)]) {
+    assert.ok(result.status >= 400 && !result.order);
+  }
+  const draft = site.orders.get(order);
+  site.orders.set(order, { ...draft, discount_id: DISCOUNT });
+  assert.equal((await site.call('ann', 'POST', '/api/billing/checkout', { order })).order, order);
+  for (const change of [{ custom_data: { user_id: 'ben' } }, { items: items('pro') }, { items: [...items('pack'), ...items('pack')] },
+    { items: [{ ...draft.items[0], quantity: 2 }] }, { currency_code: 'EUR' }, { discount_id: make('dsc') },
+    { items: [{ price: price(PACK, 500), quantity: 1 }] }, { status: 'canceled' }]) {
+    site.orders.set(order, { ...draft, ...change });
+    assert.ok((await resume('ann')).status >= 400, JSON.stringify(change));
+  }
+  assert.equal(site.calls.filter(([method]) => method === 'POST').length, 1);
+}
+
+// A full discount covers the pre-tax subtotal, which can be less than the $9.90 inclusive price.
+function freePack(id, subtotal = '990') {
+  return transaction('transaction.completed', { id, user: 'ann', discount_id: DISCOUNT,
+    details: { totals: { subtotal, discount: subtotal, tax: '0', total: '0', grand_total: '0', fee: '0' } } });
+}
+for (const subtotal of ['990', '832']) {
+  const site = shop(LIVE);
+  const { order } = await site.buy('ann', 'pack');
+  const completed = freePack(order, subtotal);
+  const state = async () => (await site.call('ann', 'GET', '/api/billing/order?id=' + order)).state;
+  assert.deepEqual([await site.deliver(completed, { secret: 'other' }), await state(), await site.left('ann')], [401, 'waiting', []]);
+  assert.deepEqual(await Promise.all([site.deliver(completed), site.deliver(completed)]), [200, 200]);
+  assert.deepEqual([await state(), site.outcome(completed), site.all('SELECT internal, total FROM payments')], ['done', 'applied', [{ internal: 1, total: 0 }]]);
+  const { credits } = await site.account('ann');
+  assert.deepEqual(credits.map(c => [c.kind, c.total, c.left, c.until]), [['pack', 30, 30, addMonths(now - 1000, 12)]]);
+  assert.equal(await site.spend('ann'), 'ok');
+  assert.equal(await site.deliver(completed), 200);
+  assert.equal(await site.deliver({ ...completed, event_id: make('evt') }), 200);
+  assert.deepEqual([await site.left('ann'), site.issues(), site.all('SELECT revoked_at FROM grants')], [[['pack', 29]], [], [{ revoked_at: null }]]);
+}
+
+// A failed attempt can be retried on a real draft. A failed notification cannot manufacture one.
+for (const kind of ['open', 'missing', 'other product', 'external', 'sandbox']) {
+  const site = shop(kind === 'sandbox' ? { PADDLE_INTERNAL_DISCOUNT_ID: DISCOUNT } : LIVE);
+  const order = kind === 'missing' ? make('txn') : (await site.buy('ann', 'pack')).order;
+  if (kind === 'other product') site.db.prepare("UPDATE payments SET product = 'pro' WHERE id = ?").run(order);
+  if (kind === 'external') site.db.prepare('UPDATE payments SET internal = 0 WHERE id = ?').run(order);
+  const failed = transaction('transaction.payment_failed', { id: order, user: 'ann', status: 'ready' });
+  assert.equal(await site.deliver(failed), 200);
+  const paid = freePack(order);
+  assert.equal(await site.deliver(paid), 200);
+  assert.deepEqual(await site.left('ann'), kind === 'open' ? [['pack', 30]] : [], kind);
+}
+
+// A signature alone cannot turn an unrecognized discount or a stray transaction into a free pack.
+for (const [reason, change] of [
+  ['no order', data => { data.id = make('txn'); }],
+  ['other account', data => { data.custom_data.user_id = 'ben'; }],
+  ['removed from testers', (_, env) => { env.ACCOUNT_TESTERS = 'ben@example.com'; }],
+  ['other discount', data => { data.discount_id = make('dsc'); }],
+  ['no discount ID', data => { data.discount_id = null; }],
+  ['wrong price', data => { data.items[0].price.unit_price.amount = '999'; }],
+  ['no user claim', data => { data.custom_data = null; }],
+  ['no total', data => { data.details.totals.total = null; }],
+  ['balance outstanding', data => { data.details.totals.grand_total = '1'; }],
+  ['nonzero tax', data => { data.details.totals.tax = '1'; }],
+  ['zero subtotal', data => { Object.assign(data.details.totals, { subtotal: '0', discount: '0' }); }],
+  ['discount missing from settings', (_, env) => { delete env.PADDLE_INTERNAL_DISCOUNT_ID; }],
+  ['other origin', data => { data.origin = 'web'; }],
+  ['not completed', data => { data.status = 'ready'; }],
+  ['other currency', data => { data.currency_code = 'EUR'; }],
+  ['two packs', data => { data.items[0].quantity = 2; }],
+  ['extra item', data => { data.items.push(...items('pro')); }],
+  ['subscription', data => { data.subscription_id = make('sub'); }],
+  ['partial discount', data => { Object.assign(data.details.totals, { discount: '989', total: '1', grand_total: '1' }); }],
+  ['no discount', data => { data.details.totals.discount = '0'; }]
+]) {
+  const site = shop(LIVE);
+  const completed = freePack((await site.buy('ann', 'pack')).order);
+  change(completed.data, site.env);
+  // Recording the first failure must not make a retry look like an order the server created.
+  assert.deepEqual([await site.deliver(completed), await site.deliver(completed)], [200, 200], reason);
+  assert.deepEqual([site.outcome(completed), site.all('SELECT id FROM grants')], ['review', []], reason);
+}
+
+{
+  const site = shop(LIVE);
+  const { order } = await buyPack(site, 'ann');
+  assert.deepEqual(await site.left('ann'), [['pack', 30]]);
+  await site.deliver(adjustment('adjustment.created', { order, total: 1048, status: 'approved' }));
+  assert.deepEqual(await site.left('ann'), [], 'a full refund still revokes a paid live pack');
 }
 
 // Notifications are taken only from the provider's own addresses. A good signature from anywhere else is not enough.
@@ -693,42 +829,102 @@ const LIVE = { PADDLE_API_KEY: 'pdl_live_apikey_1', PADDLE_CLIENT_TOKEN: 'live_a
   }
 }
 
-// The provider's script: the sandbox switch only for test_ tokens, and the customer number only once there is one.
+// Drive the real account offers against the in-memory Worker. Paddle.js is the only checkout stub.
 {
-  const seen = [];
-  globalThis.location = { pathname: '/' };
-  globalThis.history = { replaceState() {} };
-  globalThis.window = { Paddle: { Environment: { set: name => seen.push(name) }, Initialize: ({ token, pwCustomer, eventCallback }) => { seen.push({ token, pwCustomer }); queueMicrotask(() => eventCallback({ name: 'checkout.closed' })); } } };
-  globalThis.document = { createElement: () => ({}), head: { append: node => queueMicrotask(node.onload) } };
-  for (const [i, args] of [['live_abc123', 'ctm_1'], ['live_abc123', undefined], ['test_abc123', undefined]].entries()) {
-    const { createBilling } = await import('./public/billing.js?case=' + i);
-    await createBilling(() => {}).resume('txn_1', ...args);
-  }
-  assert.deepEqual(seen, [{ token: 'live_abc123', pwCustomer: { id: 'ctm_1' } }, { token: 'live_abc123', pwCustomer: {} }, 'sandbox', { token: 'test_abc123', pwCustomer: {} }]);
-  for (const name of ['location', 'history', 'window', 'document']) delete globalThis[name];
-}
-
-// The test-checkout notice appears only for test_ client tokens.
-{
-  const textOf = node => typeof node === 'string' ? node : (node.textContent || '') + (node.children || []).map(textOf).join('');
+  const textOf = node => typeof node === 'string' ? node : node.textContent + node.children.map(textOf).join('');
+  globalThis.matchMedia = () => ({ matches: false });
   globalThis.document = {
-    createElement(tag) {
+    createElement() {
       return {
-        tag, textContent: '', className: '', dataset: {}, children: [],
+        textContent: '', dataset: {}, children: [], isConnected: true,
         append(...items) { this.children.push(...items); },
-        setAttribute() {}, addEventListener() {}
+        setAttribute() {}, remove() {}, addEventListener(name, fn) { this[name] = fn; }
       };
-    }
+    },
+    head: { append: node => queueMicrotask(node.onload) }
   };
-  const { createBilling } = await import('./public/billing.js');
-  const billing = createBilling(() => {});
-  const tools = { wanted: '', say() {}, close() {}, redraw() {} };
-  const sandboxText = billing.section({ checkout: 'test_abc123' }, tools).map(textOf).join('\n');
-  const liveText = billing.section({ checkout: 'live_abc123' }, tools).map(textOf).join('\n');
-  assert.ok(sandboxText.includes('This is a test checkout.'), 'test_ token shows test checkout notice');
-  assert.ok(!liveText.includes('This is a test checkout.'), 'live_ token omits test checkout notice');
-  assert.ok(liveText.includes('1,500 words'), 'pre-checkout copy states the word-tier deduction rule');
-  delete globalThis.document;
+  for (const live of [false, true]) {
+    const site = shop(live ? LIVE : {});
+    const provider = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+      if (!url.startsWith('/api/billing/')) return provider(url, init);
+      const { status, ...data } = await site.call('ann', init.method ?? 'GET', url, init.body && JSON.parse(init.body));
+      return Response.json(data, { status });
+    };
+    const opened = [];
+    const seen = [];
+    let emit;
+    let events = ['checkout.closed'];
+    globalThis.window = { Paddle: {
+      Environment: { set: name => seen.push(name) },
+      Initialize({ token, pwCustomer, eventCallback }) {
+        seen.push({ token, pwCustomer });
+        emit = name => eventCallback({ name });
+      },
+      Update: options => seen.push(options),
+      Checkout: {
+        open(options) {
+          opened.push(options);
+          if (!events) throw new Error('cannot open');
+          events.forEach(emit);
+        },
+        close() {} // No second event after checkout.completed.
+      }
+    } };
+    const { createBilling } = await import('./public/billing.js?live=' + live);
+    const account = await site.account('ann');
+    const billing = createBilling(redraw);
+    const tools = { say() {}, close() {}, redraw };
+    let rows;
+    const copy = () => rows.map(textOf).join(' ');
+    const buttons = () => rows.flatMap(row => row.children).filter(node => node.dataset?.product);
+    const buy = () => buttons().find(node => node.dataset.product === 'pack').click();
+    function redraw() {
+      billing.identify(account);
+      rows = billing.section(account, tools);
+    }
+    redraw();
+    assert.deepEqual(buttons().map(node => node.dataset.product), live ? ['pack'] : ['pro', 'pack']);
+    assert.equal(copy().includes('This is a test checkout.'), !live);
+    assert.equal(copy().includes('$0'), live);
+    assert.ok(copy().includes('1,500 words') && copy().includes('$9.90'));
+    assert.deepEqual(seen, []);
+    if (live) {
+      site.provider.transactionReply = [{ code: 'forbidden' }, 403];
+      await buy();
+      assert.match(copy(), /authorization failed/i);
+      assert.deepEqual([seen, opened], [[], []]);
+      delete site.provider.transactionReply;
+    }
+    await buy();
+    assert.match(copy(), /closed checkout/);
+    assert.deepEqual(seen, [...(live ? [] : ['sandbox']), { token: account.checkout, pwCustomer: {} }]);
+    const [{ transactionId: order, settings, customer }] = opened;
+    assert.deepEqual([settings.displayMode, settings.showAddDiscounts, customer.email, site.orders.has(order)], ['overlay', live, account.email, true]);
+    if (!live) continue;
+    for (const [sequence, expected] of [
+      [null, /couldn’t open/], [['checkout.error'], /couldn’t open/], [['checkout.payment.error'], /couldn’t open/],
+      [['checkout.payment.failed', 'checkout.closed'], /Payment failed/]
+    ]) {
+      events = sequence;
+      await buy();
+      assert.match(copy(), expected);
+    }
+    events = ['checkout.completed'];
+    await buy();
+    assert.match(copy(), /Waiting for confirmation/);
+    assert.deepEqual([buttons(), await site.left('ann')], [[], []], 'the browser cannot grant credits');
+    assert.equal(await site.deliver(freePack(order)), 200);
+    for (let i = 0; i < 40 && !copy().includes('All set'); i++) await new Promise(resolve => setTimeout(resolve, 50));
+    assert.match(copy(), /All set/);
+    billing.identify(await site.account('ann'));
+    await Promise.resolve();
+    assert.deepEqual(seen.at(-1), { pwCustomer: { id: 'ctm_1' } });
+    billing.identify({ email: null });
+    await Promise.resolve();
+    assert.deepEqual(seen.at(-1), { pwCustomer: {} });
+  }
+  for (const name of ['window', 'document', 'matchMedia']) delete globalThis[name];
 }
 
 console.log('Billing: ok');

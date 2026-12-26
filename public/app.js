@@ -2,7 +2,7 @@ import {
   MAX_BYTES, MAX_ISSUES, MAX_WORDS, PAID_BYTES, PAID_SINGLE, PAID_WORDS, creditsFor, inputError, wordCount
 } from './limits.js';
 import { newEssay, newLibrary, essayTitle } from './essay.js?v=1.4';
-import { openLibrary } from './library.js?v=1.4.16';
+import { openLibrary } from './library.js?v=1.4.19';
 import { receiveReview, editText, decide, undo, canUndo, canReopen, reopen } from './actions.js?v=1.4';
 import { levels, sceneChoice, scenes } from './scenes.js';
 import { cardStatus } from './schedule.js';
@@ -93,7 +93,7 @@ function loadStyle(name) {
   if (!styles.has(name)) {
     const link = document.createElement('link');
     link.rel = 'stylesheet';
-    link.href = name + (name === 'account' ? '.css?v=1.4.16' : '.css?v=1.4');
+    link.href = name + (name === 'account' ? '.css?v=1.4.19' : '.css?v=1.4');
     styles.set(name, new Promise((resolve, reject) => {
       link.onload = () => resolve();
       link.onerror = () => {
@@ -111,7 +111,7 @@ function load(name) {
   if (!modules.get(name)) {
     // Retry a failed request with a fresh URL, then reuse the successful module.
     const retry = modules.has(name) ? '&retry=' + Date.now() : '';
-    const version = ['challenge', 'documents', 'export', 'backup', 'account', 'sync', 'billing'].includes(name) ? '1.4.16' : '1.4';
+    const version = ['challenge', 'documents', 'export', 'backup', 'account', 'sync', 'billing'].includes(name) ? '1.4.19' : '1.4';
     modules.set(name, import('./' + name + '.js?v=' + version + retry).catch(error => {
       modules.set(name, null);
       throw error;
@@ -381,14 +381,14 @@ function issueElement(issue, preview = false) {
       notify(previous ? t('已从错题本移除', 'Removed from Practice') : t('已加入错题本', 'Saved for practice'));
     });
   }
+  let feedback;
   if (!preview && current !== example) {
-    const feedback = document.createElement('button');
+    feedback = document.createElement('button');
     feedback.type = 'button';
     feedback.className = 'flag-issue';
     feedback.textContent = t('这条建议有问题？', 'Report a problem');
     feedback.setAttribute('aria-haspopup', 'dialog');
     feedback.addEventListener('click', () => openFeature('feedback', m => m.openFeedback(), 'feedback'));
-    item.append(feedback);
   }
   const actions = item.querySelector('.issue-actions');
   if (!preview && !current.review.readOnly && issue.handled === '已跳过' && canReopen(current, issue)) {
@@ -417,6 +417,7 @@ function issueElement(issue, preview = false) {
       item.querySelector('.issue-' + action).addEventListener('click', () => handleIssue(issue, action));
     }
   }
+  if (feedback) (actions.parentElement ? actions : item).append(feedback);
   return item;
 }
 
@@ -891,25 +892,36 @@ $('#openReport').addEventListener('click', () => openFeature('report', ({ openRe
 // Sign-in stays out of sight until it opens to everyone. "#login", "#buy-pro" and "#buy-pack" show it to invited testers.
 const entry = new URL(location.href);
 const wanted = entry.hash.match(/^#buy-(pro|pack)$/)?.[1] ?? '';
-// A payment link from an email carries its order here.
-const paymentLink = /^txn_\w+$/.test(entry.searchParams.get('_ptxn') ?? '') ? entry.searchParams.get('_ptxn') : '';
+// Paddle.js would open a link automatically. Remove it before loading the script and check it after sign-in.
+const orders = entry.searchParams.getAll('_ptxn');
+const paymentLink = orders.length === 1 && /^txn_[a-z\d]{26}$/.test(orders[0]) ? orders[0] : '';
+if (orders.length) {
+  entry.searchParams.delete('_ptxn');
+  history.replaceState(history.state, '', entry);
+}
 const invited = entry.hash === '#login' || Boolean(wanted || paymentLink);
 
 function renderAccount() {
   const toggle = $('#accountButton');
-  const label = account.email ? t('账号', 'Account') : t('登录', 'Sign in');
-  toggle.hidden = !(account.open || account.email || invited);
+  const signedIn = Boolean(account.email);
+  const label = signedIn ? t('账号', 'Account') : t('登录', 'Sign in');
+  toggle.hidden = !(account.open || signedIn || invited);
+  toggle.dataset.signedIn = String(signedIn);
   toggle.querySelector('span').textContent = label;
   toggle.title = account.email ?? label;
 }
 
-const openAccount = () => openFeature('account', feature => feature.openAccount(account, async email => {
-  account = { open: account.open, email };
-  await refreshAccount();
-  if (account.checkout && location.search.includes('_ptxn')) location.reload();
-  resumeReview().catch(() => {});
-  return account;
-}, () => sync, () => billing, wanted), 'account');
+async function openAccount() {
+  // Checkout may fail immediately, before the previous dialog's close event has removed it.
+  const closing = $('#account:not([open])');
+  if (closing) await new Promise(resolve => closing.addEventListener('close', resolve, { once: true }));
+  return openFeature('account', feature => feature.openAccount(account, async email => {
+    account = { open: account.open, email };
+    await refreshAccount();
+    resumeReview().catch(() => {});
+    return account;
+  }, () => sync, () => billing, wanted), 'account');
+}
 $('#accountButton').addEventListener('click', openAccount);
 
 for (const close of document.querySelectorAll('[data-close]')) {
@@ -1300,10 +1312,12 @@ async function setupSync() {
 
 // Loaded only for accounts that can buy or have bought.
 async function setupBilling() {
-  if (billing || !(account.checkout || account.plan || account.receipts)) return;
+  if (billing) return billing.identify(account);
+  if (!(account.checkout || account.plan || account.receipts)) return;
   try {
     const { createBilling } = await load('billing');
-    billing ??= createBilling(openAccount);
+    billing ??= createBilling(openAccount, account.checkout && paymentLink);
+    billing.identify(account);
   } catch { /* The next visit tries again. */ }
 }
 
@@ -1443,8 +1457,7 @@ $('#languageButton').disabled = false;
 renderQuota();
 refreshStatus();
 refreshAccount().then(() => {
-  if (paymentLink && billing && account.checkout) billing.resume(paymentLink, account.checkout, account.customer).catch(() => {});
-  else if (invited) openAccount();
+  if (invited) openAccount();
   return resumeReview();
 }).catch(() => {});
 

@@ -1,6 +1,6 @@
 // Turns payment notifications into the ledger and into review credits. Every write can be repeated safely:
 // a notification may arrive twice, late or out of order.
-import { CURRENCY, PRODUCTS, isInternal, productOf } from './paddle.js';
+import { PRODUCTS, internalDiscount, isInternal, matchesItem, productOf } from './paddle.js';
 
 const time = value => value ? Date.parse(value) : null;
 const cents = value => value === null || value === undefined ? null : Number(value);
@@ -33,14 +33,30 @@ async function buyer(env, data, payment, subscription) {
   return user ? { id, email: user.email } : { id: known.length ? id : null, issue: 'unknown_user' };
 }
 
-// Exactly one item from our own catalog, at the website's price, whether tax is on top or included.
-function mistake({ items, currency_code: currency, details }, product) {
-  if (items.length !== 1 || !product) return 'unknown_price';
-  const [{ price, quantity }] = items;
-  const { subtotal, total, discount } = details.totals;
+// Tax may be on top or included. Only the live internal pack can be discounted.
+async function mistake(env, data, product, user) {
+  if (data.items.length !== 1 || !product) return 'unknown_price';
+  if (!matchesItem(data, product) || data.status !== 'completed') return 'wrong_amount';
+  const totals = data.details.totals;
+  const { subtotal, total, tax, discount } = totals;
   const { amount } = PRODUCTS[product];
-  return quantity === 1 && currency === CURRENCY && price.unit_price.currency_code === CURRENCY && Number(price.unit_price.amount) === amount
-    && Number(discount) === 0 && [subtotal, total].some(value => Number(value) === amount) ? null : 'wrong_amount';
+  if (![subtotal, total, tax, discount].every(value => typeof value === 'string' && /^\d+$/.test(value))) return 'wrong_amount';
+  if (Number(total) > 0) {
+    return discount === '0' && Number(subtotal) + Number(tax) === Number(total)
+      && [subtotal, total].includes(String(amount)) ? null : 'wrong_amount';
+  }
+
+  // A 100% discount covers the pre-tax subtotal, which is lower where the price includes VAT.
+  const allowed = internalDiscount(env);
+  if (product !== 'pack' || !allowed || data.discount_id !== allowed || data.subscription_id
+    || data.origin !== 'api' || data.collection_mode !== 'automatic' || !isInternal(env, user.email)
+    || data.custom_data?.user_id !== user.id || tax !== '0' || totals.grand_total !== '0'
+    || discount !== subtotal || Number(subtotal) <= 0 || Number(subtotal) > amount) return 'wrong_amount';
+  // A notification under review also creates a payment row. It must never authorize its own replay.
+  const own = await env.DB.prepare(`SELECT 1 FROM payments WHERE id = ?1 AND user_id = ?2 AND product = 'pack'
+    AND internal = 1 AND (status = 'open' OR EXISTS (SELECT 1 FROM grants WHERE payment_id = ?1 AND user_id = ?2))`)
+    .bind(data.id, user.id).first();
+  return own ? null : 'wrong_amount';
 }
 
 // A payment is lost once refunds and chargebacks reach its total. A refund counts from the moment it is
@@ -49,7 +65,7 @@ const settleRefunds = (env, payment, now) => env.DB.prepare(`UPDATE grants SET r
     SELECT coalesce(SUM(CASE WHEN action IN ('refund', 'chargeback', 'chargeback_warning') THEN total
       WHEN action IN ('chargeback_reverse', 'chargeback_warning_reverse') THEN -total ELSE 0 END), 0)
     FROM adjustments WHERE payment_id = ?1 AND status IN ('pending_approval', 'approved')
-  ) >= (SELECT total FROM payments WHERE id = ?1) THEN coalesce(revoked_at, min(?2, expires_at)) END
+  ) >= (SELECT total FROM payments WHERE id = ?1 AND total > 0) THEN coalesce(revoked_at, min(?2, expires_at)) END
   WHERE payment_id = ?1`).bind(payment, now);
 
 // Unused monthly credits never carry over, even when a new period starts early.
@@ -67,13 +83,16 @@ async function payment(env, event, at) {
   const product = productOf(env, data.items[0]?.price?.id);
   const user = await buyer(env, data, id, subscription);
   const status = done ? 'completed' : data.status === 'past_due' ? 'past_due' : 'failed';
+  // A failed attempt must preserve the product and internal flag of the original draft.
   const statements = [env.DB.prepare(`INSERT INTO payments (id, user_id, product, status, subscription_id, customer_id, currency,
       subtotal, tax, total, fee, internal, created_at, failed_at, completed_at, version)
     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
-    ON CONFLICT (id) DO UPDATE SET user_id = coalesce(payments.user_id, excluded.user_id), product = excluded.product,
+    ON CONFLICT (id) DO UPDATE SET user_id = coalesce(payments.user_id, excluded.user_id),
+      product = CASE WHEN payments.status = 'open' AND excluded.status = 'failed' THEN payments.product ELSE excluded.product END,
+      internal = CASE WHEN payments.status = 'open' AND excluded.status = 'failed' THEN payments.internal ELSE excluded.internal END,
       status = CASE WHEN excluded.status = 'failed' THEN payments.status ELSE excluded.status END,
       subscription_id = excluded.subscription_id, customer_id = excluded.customer_id, currency = excluded.currency,
-      subtotal = excluded.subtotal, tax = excluded.tax, total = excluded.total, fee = excluded.fee, internal = excluded.internal,
+      subtotal = excluded.subtotal, tax = excluded.tax, total = excluded.total, fee = excluded.fee,
       failed_at = coalesce(excluded.failed_at, payments.failed_at), completed_at = excluded.completed_at, version = excluded.version
     WHERE payments.status <> 'completed' AND (excluded.status = 'completed' OR excluded.version > payments.version)`)
     .bind(id, user.id ?? null, product, status, subscription, customer, data.currency_code, cents(totals.subtotal), cents(totals.tax),
@@ -82,7 +101,7 @@ async function payment(env, event, at) {
   // A failed attempt grants nothing and needs nobody: the page or the provider tells the customer.
   if (!done) return { statements, current };
 
-  let issue = mistake(data, product) ?? user.issue ?? null;
+  let issue = user.issue ?? await mistake(env, data, product, user);
   if (!issue && product === 'pro') {
     const older = subscription && await env.DB.prepare(`SELECT 1 FROM subscriptions WHERE user_id = ?1 AND id <> ?2 AND status <> 'canceled'
       AND started_at < coalesce((SELECT started_at FROM subscriptions WHERE id = ?2), ?3)`).bind(user.id, subscription, occurred).first();

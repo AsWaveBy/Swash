@@ -48,13 +48,17 @@
 
 - 沙盒还是正式环境由 `PADDLE_API_KEY` 决定：`pdl_sdbx_` 走沙盒，`pdl_live_` 走正式环境（`paddle.js` 的 `SANDBOX` 和 `LIVE`）。`PADDLE_CLIENT_TOKEN` 必须来自同一边（`test_` 或 `live_`），混用等于没有配置。价格编号看不出属于哪边，换环境时要一起换。
 - 测试跑在单独的 Worker `swash-sandbox` 上，配置是 `wrangler.sandbox.jsonc`，数据库和密钥都是独立的，测试订单不会进真实账号。它的批改用 Workers AI，免费批改每天最多 20 次。沙盒通知不要指向线上服务。
-- 入口要同时满足：`CHECKOUT` 为 `testers`、邮箱在 `ACCOUNT_TESTERS` 里、下列设置齐全。`PADDLE_API_KEY`、`PADDLE_WEBHOOK_SECRET` 是加密变量，`PADDLE_CLIENT_TOKEN`、`PADDLE_PRICE_PRO`、`PADDLE_PRICE_PACK` 是普通变量。其他人看不到入口，页面也不加载结账脚本。`#buy-pro` 和 `#buy-pack` 会先要求登录。
+- 购买限已登录的测试账号。`CHECKOUT` 要设为 `testers`，邮箱要在 `ACCOUNT_TESTERS` 里。Worker 的加密变量为 `PADDLE_API_KEY`、`PADDLE_WEBHOOK_SECRET`，普通变量为 `PADDLE_CLIENT_TOKEN`、`PADDLE_PRICE_PRO`、`PADDLE_PRICE_PACK`。本地沙盒配置见 `.dev.vars.example`。其他人看不到购买入口，页面也不加载结账脚本。
+- 正式环境还要在 Worker 设置 `PADDLE_INTERNAL_DISCOUNT_ID`，填限批改包的内部全额折扣编号（`dsc_` 开头），不要填买家输入的折扣码。缺失或格式错误时关闭新购。仅允许通过 `#buy-pack` 或账号窗口购买批改包，原价 USD 9.90。测试者在弹窗输入折扣码，确认总额为 $0 后再完成订单，否则可能真实扣款。沙盒保留批改包和 Pro，正式环境仍处理已有订阅和收据。
 - `billing.js` 处理 `/api/billing/*`。订单由服务端创建，页面改不了价格和归属。每个账号每种商品最多一个未付订单，两个标签页不会付两次。`/order` 只读数据库，页面据此显示「正在确认」或「已到账」。`/portal` 跳到对方的客户门户，取消、换卡和收据都在那里，关闭购买后仍可用。
+- 带 `_ptxn` 的付款链接会在加载 Paddle.js 之前移除订单参数。登录后，`/checkout` 核对本人未付订单、可购买商品、价格、数量和已有折扣，通过后才用交易编号打开弹窗。无效链接不会新建订单。Worker 的密钥需要 `transaction.write` 创建交易，重开未付订单还需要 `transaction.read`。
+- Paddle 返回 401 或 403 时，`/checkout` 返回 503 和 `checkout_auth`。先核对正式 Worker 的加密变量 `PADDLE_API_KEY` 是否随 Paddle 密钥一起更新。只改本机环境变量或发布时保留现有变量，都不会替换已撤销的密钥。排障日志只记录处理阶段、HTTP 状态和站内错误码。前端分别提示脚本加载、初始化和打开弹窗失败。
 - `/webhook` 先核对来源 IP（`cf-connecting-ip`），再验签。名单从对应环境的 `/ips` 获取，不写在代码里，一小时更新一次。遇到名单外的地址会重新获取，最多每分钟一次，仍不在名单里就回 403。获取失败时沿用上一份，从来没有拿到过就回 503，等对方重发。
 - 验签用收到的原始字节，时间差超过 60 秒拒绝。全部写入成功才回 200，否则等对方重发。处理的七种事件见 `ledger.js` 的 `EVENTS`。
 - `ledger.js` 把事件写成账本（`payments`、`subscriptions`、`adjustments`、`billing_events`）和次数（`grants`），表在 `migrations/0004_billing.sql`。归属只看下单时写入的 `user_id`，不看付款邮箱。先按事件去重，再靠 `grants` 的唯一约束保证每笔付款、每个订阅周期只发一次。`version` 是微秒级事件时间，旧消息不覆盖新消息，已取消的订阅不会复活。
 - 商品、数量、币种和金额与 `PRODUCTS` 不符，或者找不到归属时，不发次数，记入 `billing_issues` 并发邮件给 hello@aswaveby.com。原因修好后可以在后台重发同一条事件。
-- 全额退款从提交申请起停用对应次数，申请被驳回就恢复。拒付同样停用，并在 `users.disputed_at` 标记账号。最近一期 Pro 全额退款获批后，会立即取消订阅，避免继续扣款。
+- 零元订单只接受正式环境的指定全额折扣，限白名单账号通过服务端预建的内部批改包订单。税前小计可能因含税定价而低于 990 美分，折扣须抵完税前小计，税额、总额和最终应付均为零。核实 `transaction.completed` 后发 30 次，有效期 12 个月。仅有弹窗成功回调不会发放。异常零元单需要人工核对，重发通知不能代替预建订单。
+- 有实际付款的订单，全额退款从提交申请起停用对应次数，申请被驳回就恢复。拒付同样停用，并在 `users.disputed_at` 标记账号。最近一期 Pro 全额退款获批后，会立即取消订阅，避免继续扣款。
 - 续费扣款失败时，新一期次数不发，上一期没用完的也随旧周期结束。`PAST_DUE_DAYS`（0 到 30，默认 7）决定同步等功能再保留几天。删除账号前要先取消订阅。账本在删除账号后保留，只留不含邮箱的编号，满 3 年由每天的定时任务删除（`dropOld`），还没结束的订阅不删。
 - 每日核对（`checkEvents`，和清理共用定时任务）：取最近 7 天的事件列表，跳过最近 1 小时，数据库里没有的按收到通知一样处理，再发邮件说明补了哪些。读不懂的事件记为 `event_failed`，核对本身失败记为 `check_failed`，都只提醒一次。API key 需要 `notification.read` 权限。
 - 沙盒订单和测试账号的订单都标 `internal = 1`，统计收入和客户数时排除。
@@ -64,7 +68,7 @@
 ## 保存与离线
 
 - `essay.js` 校验本机库，`library.js` 在同源锁内检查冲突和写后读回。输入时只替换上一次完整校验后定位到的当前作文，重新校验这篇作文，并核对整串写入结果。其他改动使用整库校验。新增长期字段时同步检查 `backup.js` 的导入白名单和来源校验。每次批改最多返回 5 处（`limits.js` 的 `MAX_ISSUES`），已保存的批改最多可读 40 处，并可带 `overview` 整体建议（`essay.js`，1.4.6 起）。1.4.5 及更早的页面遇到超过 5 处会锁住整个作文库，写入更长结果前先确认旧缓存已换掉。`test_library.mjs` 覆盖这些规则。
-- `sw.js` 预缓存静态白名单（含 `zh.js`），缓存版本为 `revision`（当前 `1.4.16`）。预缓存不执行按需模块。改过的模块列入 `revised`，只在请求带 `?v=<revision>` 时由缓存提供；未改的模块只认无参数或 `?v=1.4`，回滚后的旧页面不会混用新模块。更新资源时同步调整 `revision`、`revised` 和页面里的版本参数（`index.html` 的 importmap 含 `i18n.js`、`limits.js`、`essay.js`、`actions.js`，入口及各模块的 import），并用旧版已安装的浏览器检查首次打开新链接。接口响应、个人记录与 GitHub 演示图片不进缓存。
+- `sw.js` 预缓存静态白名单（含 `zh.js`），缓存版本为 `revision`（当前 `1.4.19`）。预缓存不执行按需模块。改过的模块列入 `revised`，只在请求带 `?v=<revision>` 时由缓存提供；未改的模块只认无参数或 `?v=1.4`，回滚后的旧页面不会混用新模块。更新资源时同步调整 `revision`、`revised` 和页面里的版本参数（`index.html` 的 importmap 含 `i18n.js`、`limits.js`、`essay.js`、`actions.js`，入口及各模块的 import），并用旧版已安装的浏览器检查首次打开新链接。接口响应、个人记录与 GitHub 演示图片不进缓存。
 
 ## 快速检查
 
