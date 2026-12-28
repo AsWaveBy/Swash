@@ -25,16 +25,28 @@ function pastDueDays(env) {
   return Number.isInteger(days) && days >= 0 && days <= 30 ? days : 7;
 }
 
-// When Pro ends, or ended. null for an account that never had it.
-// A renewal is charged a little after the old period ends, so an active subscription is given a day.
-export async function proUntil(env, user) {
-  const row = await env.DB.prepare(`SELECT MAX(CASE
+// Used both for access and for deleting cloud copies. ?1 is the current time.
+// Only the latest period of each subscription gets grace. Manual grants stand on their own.
+// For active subscriptions, allow one day for a renewal charge to arrive.
+export function proPeriods(env) {
+  const grace = pastDueDays(env) * DAY;
+  return `SELECT g.user_id, CASE
       WHEN g.revoked_at IS NOT NULL THEN g.revoked_at
       WHEN s.status = 'active' AND s.cancel_at IS NULL THEN g.expires_at + ${DAY}
-      WHEN s.status = 'past_due' THEN MAX(g.expires_at, s.past_due_at + ?3)
-      ELSE g.expires_at END) AS until
+      WHEN s.status = 'past_due' AND s.past_due_at IS NOT NULL THEN MAX(g.expires_at, s.past_due_at + ${grace})
+      WHEN s.status = 'canceled' AND s.past_due_at IS NOT NULL AND s.canceled_at IS NOT NULL
+        THEN MAX(g.expires_at, MIN(s.canceled_at, s.past_due_at + ${grace}))
+      ELSE g.expires_at END AS until
     FROM grants g LEFT JOIN subscriptions s ON s.id = g.subscription_id
-    WHERE g.user_id = ?1 AND g.kind = 'pro' AND g.starts_at <= ?2`).bind(user, Date.now(), pastDueDays(env) * DAY).first();
+    WHERE g.kind = 'pro' AND g.starts_at <= ?1
+      AND NOT EXISTS (SELECT 1 FROM grants newer WHERE newer.subscription_id = g.subscription_id AND newer.user_id = g.user_id
+        AND newer.starts_at > g.starts_at AND newer.starts_at <= ?1)`;
+}
+
+// When Pro ends, or ended. null for an account that never had it.
+export async function proUntil(env, user) {
+  const row = await env.DB.prepare(`SELECT MAX(until) AS until FROM (${proPeriods(env)}) WHERE user_id = ?2`)
+    .bind(Date.now(), user).first();
   return row?.until ?? null;
 }
 

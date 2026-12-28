@@ -12,5 +12,6 @@ PADDLE_CLIENT_TOKEN=
 PADDLE_PRICE_PRO=
 PADDLE_PRICE_PACK=
 # Live Worker only. Use the ID (dsc_...) of the internal 100% pack discount, never the buyer's code.
-# Leave blank in the sandbox. Without this ID, live checkout stays closed.
+# Required only for live CHECKOUT=testers. Leave blank in sandbox.
+# For public sales set ACCOUNTS=on and CHECKOUT=on on the live Worker. CHECKOUT=off stops new purchases.
 PADDLE_INTERNAL_DISCOUNT_ID=

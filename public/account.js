@@ -33,7 +33,7 @@ async function send(action, body) {
 function explain(code) {
   return {
     invalid_email: t('这个邮箱地址不完整，请检查一下。', 'Check the email address. Something is missing.'),
-    closed: t('登录还在内部测试，这个邮箱暂时不能用。', 'Sign-in is still in private testing. This address can’t use it yet.'),
+    closed: t('这个邮箱暂时无法登录。你仍可使用免费批改。', 'Sign-in is unavailable for this address. You can still use free reviews.'),
     slow_down: t('发送得太频繁了。请先看看收件箱和垃圾邮件，过一会儿再试。', 'Too many codes for this address. Check your inbox and spam folder, then try again later.'),
     ip_limit: t('这个网络今天尝试的次数太多，请明天再试。', 'Too many attempts from this network today. Try again tomorrow.'),
     email_limit: t('这个邮箱今天输错的次数太多，请明天再试。', 'Too many wrong codes for this address today. Try again tomorrow.'),
@@ -49,7 +49,7 @@ function explain(code) {
 const KEEP = 30 * 86400000; // The cloud copy after Pro ends.
 const day = time => new Date(time).toLocaleDateString(t('zh-CN', 'en-US'), { year: 'numeric', month: 'long', day: 'numeric' });
 
-// wanted: the product a buyer came for, highlighted once they are signed in.
+// wanted: a product to highlight after sign-in, or 'order' for an existing payment link.
 export function openAccount(account, onChange, getSync = () => null, getBilling = () => null, wanted = '') {
   if (document.getElementById('account')) return;
   const opener = document.activeElement;
@@ -154,7 +154,12 @@ export function openAccount(account, onChange, getSync = () => null, getBilling 
     policy.rel = 'noopener';
     note.append(' ', policy);
 
-    show('auth', t('登录 Swash', 'Sign in to Swash'),
+    const labelForEntry = {
+      pro: t('登录后查看 Swash Pro', 'Sign in to view Swash Pro'),
+      pack: t('登录后查看批改包', 'Sign in to view the Review Pack'),
+      order: t('登录后继续结账', 'Sign in to continue checkout')
+    }[wanted];
+    show('auth', labelForEntry ?? t('登录 Swash', 'Sign in to Swash'),
       intro,
       form(async () => {
         const email = input.value.trim();
@@ -443,12 +448,18 @@ export function openAccount(account, onChange, getSync = () => null, getBilling 
     hero.append(creditsBox);
 
     // 2. Billing & Sync Sections
-    const billingNodes = getBilling()?.section(account, {
-      wanted,
+    const billing = getBilling();
+    const billingNodes = billing?.section(account, {
+      wanted: wanted === 'order' ? '' : wanted,
       say: text => setStatus(text, text ? 'busy' : ''),
       close: () => dialog.close(),
       redraw: async () => showAccount(await onChange(email))
     }) ?? [];
+    const available = billing && account.checkout && (wanted === 'order' || account.checkoutProducts?.includes(wanted));
+    if (wanted && !available && !(wanted === 'pro' && account.plan)) {
+      billingNodes.unshift(element('p', t('暂时无法购买，请稍后再试。已有的批改次数不受影响。',
+        'Purchases are temporarily unavailable. You can still use your existing reviews.'), 'account-callout is-info'));
+    }
 
     const syncNodes = syncSection(account);
 
@@ -456,7 +467,7 @@ export function openAccount(account, onChange, getSync = () => null, getBilling 
     const footer = element('div', '', 'account-footer');
     const storageNote = element('p', getSync()?.on()
       ? t('退出登录会停止同步，这个浏览器里的作文会留下。', 'Signing out stops syncing. Essays in this browser stay here.')
-      : t('作文只在这个浏览器里，退出登录不会影响它们。', 'Your essays stay in this browser. Signing out doesn’t affect them.'),
+      : t('退出登录后，这个浏览器里的作文会留下。', 'Your essays stay in this browser when you sign out.'),
     'account-storage-note');
 
     const utilBar = element('div', '', 'account-utility-bar');
@@ -470,10 +481,12 @@ export function openAccount(account, onChange, getSync = () => null, getBilling 
     footer.append(storageNote, utilBar);
 
     show('account', t('账号', 'Account'), hero, ...billingNodes, ...syncNodes, footer);
-    // The window can be longer than the screen. Keep its top in view.
-    const wantedButton = wanted ? body.querySelector(`[data-product="${wanted}"]`) : null;
-    (wantedButton ?? title).focus({ preventScroll: true });
+    // Bring the requested offer into view without focusing a purchase button after code entry.
+    title.focus({ preventScroll: true });
     body.scrollTop = 0;
+    if (wanted && !body.querySelector('.billing-banner, .account-callout')) {
+      body.querySelector('.offer-card.is-wanted')?.scrollIntoView({ block: 'nearest' });
+    }
   }
 
   function exportLink() {

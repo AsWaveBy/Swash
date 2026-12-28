@@ -1,7 +1,7 @@
 // Cloud copies of essays for Pro. The browser stays the place of work: it pulls what changed,
 // merges, then pushes. The server never merges. It refuses a push based on an older revision.
 import { currentUser } from './account.js';
-import { proUntil } from './credits.js';
+import { proPeriods, proUntil } from './credits.js';
 import { json, readJson } from './http.js';
 
 const DAY = 86400000;
@@ -185,7 +185,7 @@ export async function cleanUp(env) {
     env.DB.prepare('DELETE FROM sessions WHERE expires_at <= ?1').bind(now),
     env.DB.prepare('DELETE FROM codes WHERE expires_at <= ?1 AND since <= ?2').bind(now, now - DAY / 24),
     env.DB.prepare('DELETE FROM bundles WHERE deleted_at <= ?1').bind(now - KEEP),
-    env.DB.prepare(`DELETE FROM libraries WHERE NOT EXISTS (SELECT 1 FROM grants
-      WHERE grants.user_id = libraries.user_id AND kind = 'pro' AND coalesce(revoked_at, expires_at) > ?1)`).bind(now - KEEP)
+    env.DB.prepare(`DELETE FROM libraries WHERE NOT EXISTS (SELECT 1 FROM (${proPeriods(env)}) p
+      WHERE p.user_id = libraries.user_id AND p.until > ?2)`).bind(now, now - KEEP)
   ]);
 }

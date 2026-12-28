@@ -59,14 +59,29 @@ async function mistake(env, data, product, user) {
   return own ? null : 'wrong_amount';
 }
 
-// A payment is lost once refunds and chargebacks reach its total. A refund counts from the moment it is
-// requested. If it is rejected, or a chargeback is won, the credits come back.
+const netRefund = `coalesce(SUM(CASE WHEN action IN ('refund', 'chargeback', 'chargeback_warning') THEN total
+  WHEN action IN ('chargeback_reverse', 'chargeback_warning_reverse') THEN -total ELSE 0 END), 0)`;
+
+// A pending full refund suspends credits. Only approved adjustments can stop renewals.
 const settleRefunds = (env, payment, now) => env.DB.prepare(`UPDATE grants SET revoked_at = CASE WHEN (
-    SELECT coalesce(SUM(CASE WHEN action IN ('refund', 'chargeback', 'chargeback_warning') THEN total
-      WHEN action IN ('chargeback_reverse', 'chargeback_warning_reverse') THEN -total ELSE 0 END), 0)
+    SELECT ${netRefund}
     FROM adjustments WHERE payment_id = ?1 AND status IN ('pending_approval', 'approved')
   ) >= (SELECT total FROM payments WHERE id = ?1 AND total > 0) THEN coalesce(revoked_at, min(?2, expires_at)) END
   WHERE payment_id = ?1`).bind(payment, now);
+
+// Any of the payment, subscription or approved refund may arrive last.
+// Recheck the stored amounts, including reversals, and only stop the latest paid period.
+function refundedPlan(env, payment, subscription) {
+  if (!payment && !subscription) return null;
+  return env.DB.prepare(`SELECT s.id FROM grants g
+    JOIN subscriptions s ON s.id = g.subscription_id AND s.user_id = g.user_id
+    JOIN payments p ON p.id = g.payment_id
+    WHERE ${payment ? 'g.payment_id' : 'g.subscription_id'} = ?1
+      AND g.revoked_at IS NOT NULL AND s.status <> 'canceled' AND p.total > 0
+      AND NOT EXISTS (SELECT 1 FROM grants WHERE subscription_id = s.id AND starts_at > g.starts_at)
+      AND (SELECT ${netRefund} FROM adjustments WHERE payment_id = p.id AND status = 'approved') >= p.total`)
+    .bind(payment || subscription);
+}
 
 // Unused monthly credits never carry over, even when a new period starts early.
 const endEarlier = (env, subscription, start) => env.DB.prepare(`UPDATE grants SET expires_at = ?2
@@ -121,7 +136,7 @@ async function payment(env, event, at) {
       product === 'pro' ? subscription : null));
   if (product === 'pro') statements.push(endEarlier(env, subscription, start));
   statements.push(settleRefunds(env, id, now));
-  return { statements, current, granted: { id, user: user.id } };
+  return { statements, current, granted: { id, user: user.id }, checkRefund: product === 'pro' && id };
 }
 
 async function subscription(env, event, at) {
@@ -132,18 +147,21 @@ async function subscription(env, event, at) {
   }
   const user = await buyer(env, data, data.transaction_id ?? null, id);
   const known = user.issue === 'unknown_user' && user.id; // Its account was deleted.
+  // The same unpaid period can be reported several times. Retries must not restart grace.
+  const unpaid = status === 'past_due' ? time(data.current_billing_period?.starts_at) : null;
   const statement = env.DB.prepare(`INSERT INTO subscriptions (id, user_id, customer_id, status, started_at, renews_at, cancel_at,
       past_due_at, canceled_at, version)
     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
     ON CONFLICT (id) DO UPDATE SET user_id = coalesce(subscriptions.user_id, excluded.user_id), customer_id = excluded.customer_id,
       status = excluded.status, renews_at = excluded.renews_at, cancel_at = excluded.cancel_at,
-      past_due_at = CASE WHEN excluded.status = 'past_due' THEN coalesce(subscriptions.past_due_at, excluded.past_due_at) END,
+      past_due_at = CASE WHEN excluded.status = 'past_due' THEN coalesce(subscriptions.past_due_at, excluded.past_due_at)
+        WHEN excluded.status = 'canceled' THEN subscriptions.past_due_at END,
       canceled_at = excluded.canceled_at, version = excluded.version
     WHERE subscriptions.status <> 'canceled' AND (excluded.status = 'canceled' OR excluded.version > subscriptions.version)`)
     .bind(id, user.issue && !known ? null : user.id, customer, status, time(data.started_at ?? data.created_at), time(data.next_billed_at),
-      change?.action === 'cancel' ? time(change.effective_at) : null, status === 'past_due' ? time(event.occurred_at) : null, time(data.canceled_at), at);
+      change?.action === 'cancel' ? time(change.effective_at) : null,
+      status === 'past_due' ? unpaid ?? time(event.occurred_at) : null, time(data.canceled_at), at);
   // A new period that isn't paid for still ends the one before it.
-  const unpaid = status === 'past_due' ? time(data.current_billing_period?.starts_at) : null;
   return { statements: [statement, ...(unpaid ? [endEarlier(env, id, unpaid)] : [])], current: { table: 'subscriptions', id },
     issues: user.issue && !known ? [{ reason: user.issue, subject: id }] : [] };
 }
@@ -171,7 +189,7 @@ async function adjustment(env, event, at) {
     issues: issue ? [{ reason: issue, subject: payment, user: paid?.user_id }] : [],
     // A tax-only refund, for example after adding a VAT number, takes nothing away.
     partial: paid && action === 'refund' && status !== 'rejected' && !(data.items ?? []).every(item => item.type === 'tax'),
-    lost: status === 'approved' && payment };
+    checkRefund: status === 'approved' && payment };
 }
 
 const handlers = {
@@ -202,8 +220,15 @@ export async function applyEvent(env, event) {
   if (seen && seen.outcome !== 'review') return { issues: [], cancel: null };
   const at = version(event.occurred_at);
   const now = Date.now();
-  const { statements, current, issues = [], granted, partial, lost } = await handler(env, event, at);
+  const { statements, current, issues = [], granted, partial, checkRefund } = await handler(env, event, at);
   const subject = event.data.id;
+  // Check both sides of the change in the same D1 transaction. Only the event
+  // that completes the refund can request cancellation, even on concurrent delivery.
+  const refund = refundedPlan(env, checkRefund, current?.table === 'subscriptions' && current.id);
+  if (refund) {
+    statements.unshift(refund);
+    statements.push(refund);
+  }
   const record = env.DB.prepare(`INSERT INTO billing_events (id, type, subject, occurred_at, received_at, outcome)
     VALUES (?1, ?2, ?3, ?4, ?5, ${issues.length ? "'review'" : current
     ? `CASE WHEN (SELECT version FROM ${current.table} WHERE id = ?3) = ?6 THEN 'applied' ELSE 'stale' END` : "'ignored'"})
@@ -225,17 +250,22 @@ export async function applyEvent(env, event) {
   if (partial && await env.DB.prepare('SELECT 1 FROM grants WHERE payment_id = ?1 AND revoked_at IS NULL').bind(event.data.transaction_id).first()) {
     opened.push(...await openIssue(env, { reason: 'partial_refund', subject: event.data.transaction_id }, event.event_id));
   }
-  // A refunded plan must not charge again. Only when the refund is for the latest period.
-  const cancel = lost ? await env.DB.prepare(`SELECT s.id FROM grants g JOIN subscriptions s ON s.id = g.subscription_id
-    WHERE g.payment_id = ?1 AND g.revoked_at IS NOT NULL AND s.status <> 'canceled'
-      AND NOT EXISTS (SELECT 1 FROM grants WHERE subscription_id = s.id AND starts_at > g.starts_at)`).bind(lost).first() : null;
-  return { issues: opened, cancel: cancel?.id ?? null };
+  const cancel = refund && !results[0].results.length ? results[statements.length - 1].results[0]?.id : null;
+  return { issues: opened, cancel: cancel ?? null };
 }
 
-// The subscription that still exists, for the account window and for blocking a second one.
+// A completed Pro payment already represents a subscription. Block a second purchase and
+// account deletion even if the subscription details are still on their way.
 export async function currentPlan(env, user) {
-  const row = await env.DB.prepare(`SELECT id, customer_id, status, renews_at, cancel_at FROM subscriptions
-    WHERE user_id = ?1 AND status <> 'canceled' ORDER BY started_at LIMIT 1`).bind(user).first();
+  const row = await env.DB.prepare(`SELECT * FROM (
+      SELECT id, customer_id, status, renews_at, cancel_at, started_at FROM subscriptions
+        WHERE user_id = ?1 AND status <> 'canceled'
+      UNION ALL
+      SELECT p.subscription_id, p.customer_id, 'pending', NULL, NULL, p.created_at
+        FROM payments p JOIN grants g ON g.payment_id = p.id AND g.user_id = p.user_id
+        WHERE p.user_id = ?1 AND p.product = 'pro' AND p.status = 'completed' AND p.subscription_id IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM subscriptions WHERE id = p.subscription_id)
+    ) ORDER BY cancel_at IS NOT NULL, started_at LIMIT 1`).bind(user).first();
   return row && { id: row.id, customer: row.customer_id, status: row.status, renewsAt: row.renews_at, cancelAt: row.cancel_at };
 }
 

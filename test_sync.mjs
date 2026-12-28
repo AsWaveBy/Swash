@@ -341,6 +341,65 @@ async function same(...devices) {
   now = START;
 }
 
+// A failed renewal has a short sync grace period, then a full 30 days to retrieve the copy.
+{
+  const server = site();
+  const token = server.account('renewal', { pro: DAY });
+  const due = now + DAY;
+  const laptop = await device(server, token);
+  await laptop.write('Keep this draft.');
+  await laptop.start();
+  server.db.prepare("UPDATE grants SET subscription_id = 'sub' WHERE user_id = 'renewal'").run();
+  server.db.prepare(`INSERT INTO subscriptions (id, user_id, customer_id, status, started_at, past_due_at, version)
+    VALUES ('sub', 'renewal', 'customer', 'past_due', ?1, ?2, 1)`).run(START, due);
+  const until = async () => (await server.call(token, '/api/account')).data.pro;
+  const stored = () => server.db.prepare('SELECT count(*) AS n FROM bundles').get().n;
+  now = due + 6 * DAY;
+  assert.equal(await until(), due + 7 * DAY);
+  assert.deepEqual((await server.call(token, '/api/account')).data.credits, []);
+  server.env.PAST_DUE_DAYS = '0';
+  assert.equal(await until(), due);
+  delete server.env.PAST_DUE_DAYS;
+  const cancel = at => server.db.prepare("UPDATE subscriptions SET status = 'canceled', canceled_at = ?1").run(at);
+  cancel(due + 3 * DAY);
+  assert.equal(await until(), due + 3 * DAY, 'an early cancellation ends grace at cancellation');
+  cancel(due - 1);
+  assert.equal(await until(), due, 'a paid period is never shortened by cancellation');
+  server.db.exec("UPDATE subscriptions SET status = 'past_due', canceled_at = NULL");
+  now = due + 30 * DAY;
+  await worker.scheduled({}, server.env);
+  assert.equal(stored(), 1, 'the original period end is too early for cleanup');
+  cancel(now);
+  assert.equal(await until(), due + 7 * DAY, 'late cancellation preserves grace already used');
+  now = due + 37 * DAY - 60000;
+  await worker.scheduled({}, server.env);
+  assert.equal((await server.call(token, '/api/sync')).data.items.length, 1);
+  now = due + 37 * DAY;
+  await worker.scheduled({}, server.env);
+  assert.equal(stored(), 0);
+  assert.equal((await server.call(token, '/api/sync')).data.code, 'pro_only');
+  now = START;
+}
+
+// A refunded renewal must not revive grace on the previous period. A separate grant still works.
+{
+  const server = site();
+  const token = server.account('renewal');
+  server.db.prepare("UPDATE grants SET subscription_id = 'sub', revoked_at = ?1").run(now);
+  server.db.prepare(`INSERT INTO grants (id, user_id, kind, source, credits, starts_at, expires_at, subscription_id)
+    VALUES ('old', 'renewal', 'pro', 'old', 40, ?1, ?2, 'sub')`).run(now - 30 * DAY, now);
+  server.db.prepare(`INSERT INTO subscriptions (id, user_id, customer_id, status, started_at, past_due_at, version)
+    VALUES ('sub', 'renewal', 'customer', 'past_due', ?1, ?2, 1)`).run(now - 30 * DAY, now);
+  const until = async () => (await server.call(token, '/api/account')).data.pro;
+  assert.equal(await until(), START);
+  server.db.exec("UPDATE subscriptions SET status = 'active', past_due_at = NULL");
+  assert.equal(await until(), START);
+  server.db.prepare(`INSERT INTO grants (id, user_id, kind, source, credits, starts_at, expires_at)
+    VALUES ('manual', 'renewal', 'pro', 'manual', 40, ?1, ?2)`).run(START, START + DAY);
+  assert.equal(await until(), START + DAY);
+  now = START;
+}
+
 // Deleting the account removes the cloud copy too.
 {
   const server = site();

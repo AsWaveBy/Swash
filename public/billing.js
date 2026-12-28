@@ -27,7 +27,7 @@ async function ask(path, body) {
   try {
     const response = await fetch('/api/billing/' + path, {
       cache: 'no-store', signal: AbortSignal.timeout(20000),
-      ...(body && { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+      ...(body && { method: 'POST', headers: { 'content-type': 'application/json', 'X-Swash-Checkout': 'public' }, body: JSON.stringify(body) })
     });
     const data = await response.json();
     return response.ok ? data : { ...data, code: data.code ?? 'failed' };
@@ -82,7 +82,7 @@ function explain(code) {
     invalid_order: t('无法继续这笔订单。请检查登录账号和付款链接。', 'This order can’t be opened. Check your account and payment link.'),
     has_pro: t('你已经订阅了 Pro。要改动请点「管理订阅」。', 'You already have Pro. Use Manage subscription to change it.'),
     signed_out: t('登录已过期，请重新登录。', 'You’ve been signed out. Sign in again.'),
-    closed: t('现在还不能购买。', 'Purchases aren’t open yet.')
+    closed: t('暂时无法购买，请稍后再试。', 'Purchases are temporarily unavailable. Please try again later.')
   }[code] ?? t('暂时无法打开结账页，请过一会儿再试。', 'Checkout couldn’t open. Try again in a moment.');
 }
 
@@ -157,7 +157,7 @@ export function createBilling(reopen, paymentLink) {
       tools.close();
       const result = await visit(paddle, {
         transactionId: order, customer: { email },
-        settings: { displayMode: 'overlay', variant: 'one-page', locale: t('zh-Hans', 'en'), showAddDiscounts: !isTestToken(tools.token),
+        settings: { displayMode: 'overlay', variant: 'one-page', locale: t('zh-Hans', 'en'), showAddDiscounts: tools.liveTest,
           theme: (document.body ? document.body.classList.contains('dark') : matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light' }
       });
       if (owner !== tools.email) return;
@@ -210,12 +210,14 @@ export function createBilling(reopen, paymentLink) {
   }
 
   function planText({ status, renewsAt, cancelAt }, pro) {
+    if (status === 'pending') return t('已收到 Pro 付款，正在同步续费信息。', 'We’ve received your Pro payment and are syncing your renewal details.');
     if (cancelAt) return t(`已取消续费，Pro 可以用到${day(cancelAt)}。批改包不受影响。`, `Your subscription is canceled. Pro works until ${day(cancelAt)}. Review Packs aren’t affected.`);
     if (status === 'past_due') {
       return t('这次续费没有扣款成功。更新付款方式，扣款成功后就有新一期的 40 次。', 'Your renewal payment didn’t go through. Update your payment method, and your next 40 reviews arrive once it does.')
         + (pro > Date.now() ? t(`同步还可以用到${day(pro)}。`, ` Sync keeps working until ${day(pro)}.`) : '');
     }
     if (status === 'paused') return t('订阅已暂停，暂停期间不扣款。', 'Your subscription is paused. You aren’t charged while it’s paused.');
+    if (!renewsAt) return t('已订阅 Swash Pro。', 'You’re subscribed to Swash Pro.');
     return t(`Swash Pro 订阅中，${day(renewsAt)}自动续费。`, `You’re subscribed to Swash Pro. It renews on ${day(renewsAt)}.`);
   }
 
@@ -246,7 +248,8 @@ export function createBilling(reopen, paymentLink) {
 
   // tools: say(text), close(), redraw() with fresh data, wanted
   function section(account, tools) {
-    const { plan, pro, email, checkout, checkoutProducts = [], customer, receipts } = account;
+    // Older Workers only offered checkout to testers. A live token alone does not mean public sales.
+    const { plan, pro, email, checkout, checkoutMode = 'testers', checkoutProducts = [], customer, receipts } = account;
     if (!plan && !checkout && !receipts) return [];
 
     const head = element('div', '', 'section-head billing-head');
@@ -256,7 +259,8 @@ export function createBilling(reopen, paymentLink) {
     }
     const nodes = [head];
 
-    Object.assign(tools, { token: checkout, customer, email, heading: head });
+    const liveTest = checkoutMode === 'testers' && Boolean(checkout?.startsWith('live_'));
+    Object.assign(tools, { token: checkout, customer, email, heading: head, liveTest });
 
     // Nothing more to buy until this payment is settled.
     const settling = Boolean(notice?.order);
@@ -297,14 +301,16 @@ export function createBilling(reopen, paymentLink) {
 
     if (checkout && checkoutProducts.length && !settling) {
       const isSandbox = isTestToken(checkout);
-      const envBox = element('div', '', 'account-callout ' + (isSandbox ? 'is-info' : 'is-warn'));
-      envBox.append(
-        svgIcon('M12 8v4', 'M12 16h.01', 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z'),
-        element('p', isSandbox
-          ? t('这是测试结账，只能用测试卡，不会真的扣款。', 'This is a test checkout. It takes test cards only and charges nothing.')
-          : t('内部测试使用真实结账。请输入测试折扣码，确认总额为 $0 后再完成订单。', 'This internal test uses live checkout. Enter the test discount code and complete the order only if the total is $0.'))
-      );
-      nodes.push(envBox);
+      if (isSandbox || liveTest) {
+        const envBox = element('div', '', 'account-callout ' + (isSandbox ? 'is-info' : 'is-warn'));
+        envBox.append(
+          svgIcon('M12 8v4', 'M12 16h.01', 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z'),
+          element('p', isSandbox
+            ? t('这是测试结账，只能用测试卡，不会真的扣款。', 'This is a test checkout. It takes test cards only and charges nothing.')
+            : t('内部测试使用真实结账。请输入测试折扣码，确认总额为 $0 后再完成订单。', 'This internal test uses live checkout. Enter the test discount code and complete the order only if the total is $0.'))
+        );
+        nodes.push(envBox);
+      }
 
       const showPro = !plan && checkoutProducts.includes('pro');
       const showPack = checkoutProducts.includes('pack');

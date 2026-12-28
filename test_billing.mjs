@@ -91,8 +91,8 @@ function shop(settings = {}) {
   const all = (sql, ...args) => db.prepare(sql).all(...args).map(row => ({ ...row }));
   return {
     db, env, mail, orders, calls, provider, call, deliver, all,
-    buy: (name, product) => call(name, 'POST', '/api/billing/checkout', { product }),
-    account: name => call(name, 'GET', '/api/account'),
+    buy: (name, product) => call(name, 'POST', '/api/billing/checkout', { product }, { 'X-Swash-Checkout': 'public' }),
+    account: name => call(name, 'GET', '/api/account', undefined, { 'X-Swash-Checkout': 'public' }),
     left: async name => (await call(name, 'GET', '/api/account')).credits.map(item => [item.kind, item.left]),
     issues: () => all('SELECT reason, subject FROM billing_issues WHERE resolved_at IS NULL ORDER BY created_at, reason'),
     outcome: event => all('SELECT outcome FROM billing_events WHERE id = ?', event.event_id)[0]?.outcome,
@@ -409,7 +409,7 @@ async function buyPack(site, name, { at = now } = {}) {
   assert.deepEqual([await site.left('ann'), site.outcome(card), site.mail.length], [[['pack', 30]], 'ignored', 8]);
 }
 
-// [8] One plan per account, checkout for testers only, and nothing without signing in.
+// [8] One plan per account, tester-only sandbox and nothing without signing in.
 {
   const site = shop();
   assert.equal((await site.buy(null, 'pro')).status, 401);
@@ -645,9 +645,10 @@ async function buyPack(site, name, { at = now } = {}) {
   for (const [method, path, status] of [['GET', '/api/billing', 404], ['GET', '/api/billing/webhook', 405], ['POST', '/api/billing/order', 405], ['GET', '/api/billing/constructor', 404]]) assert.equal((await site.call('ben', method, path)).status, status, path);
 }
 
-// Live: testers can buy a pack only. Existing Pro plans and full-price orders are still honored.
+// Live tester mode: a pack only. Existing Pro plans and full-price orders are still honored.
 const DISCOUNT = make('dsc');
 const LIVE = { PADDLE_API_KEY: 'pdl_live_apikey_1', PADDLE_CLIENT_TOKEN: 'live_abc123', PADDLE_INTERNAL_DISCOUNT_ID: DISCOUNT };
+const PUBLIC = { ...LIVE, CHECKOUT: 'on', PADDLE_INTERNAL_DISCOUNT_ID: undefined };
 {
   // Nothing is known about where live notifications come from until the list has loaded once.
   const site = shop(LIVE);
@@ -680,6 +681,108 @@ const LIVE = { PADDLE_API_KEY: 'pdl_live_apikey_1', PADDLE_CLIENT_TOKEN: 'live_a
     assert.deepEqual([(await closed.account('ann')).checkout, (await closed.buy('ann', 'pack')).code, closed.calls.length], [undefined, 'closed', 0], JSON.stringify(settings));
   }
   assert.equal(await shop({ ...LIVE, PADDLE_API_KEY: '' }).deliver(early), 503, 'without a key it is not set up');
+}
+
+// Public sales need both live switches and no tester list or discount.
+{
+  const site = shop({ ...PUBLIC, ACCOUNT_TESTERS: '' });
+  const customer = await site.account('zoe');
+  assert.deepEqual([customer.open, customer.checkout, customer.checkoutMode, customer.checkoutProducts],
+    [true, 'live_abc123', 'public', ['pro', 'pack']]);
+  assert.equal((await site.call('zoe', 'GET', '/api/account')).checkout, undefined, 'cached tester UI cannot advertise a $0 order');
+  assert.equal((await site.call('ann', 'POST', '/api/billing/checkout', { product: 'pack' })).code, 'closed');
+  assert.equal(site.calls.length, 0, 'stale tester UI cannot create a public order');
+  assert.equal((await site.buy(null, 'pack')).status, 401);
+  const { order } = await site.buy('zoe', 'pack');
+  assert.equal((await site.call('zoe', 'POST', '/api/billing/checkout', { order })).code, 'closed');
+  const resume = name => site.call(name, 'POST', '/api/billing/checkout', { order }, { 'X-Swash-Checkout': 'public' });
+  assert.equal((await resume('ann')).status, 404);
+  assert.equal((await resume('zoe')).order, order);
+  assert.equal((await site.buy('zoe', 'pack')).order, order);
+  assert.equal(site.calls.filter(([method]) => method === 'POST').length, 1);
+  site.env.PADDLE_INTERNAL_DISCOUNT_ID = DISCOUNT;
+  site.orders.get(order).discount_id = DISCOUNT;
+  assert.equal((await resume('zoe')).code, 'invalid_order');
+  delete site.orders.get(order).discount_id;
+  site.env.CHECKOUT = 'off';
+  assert.equal((await resume('zoe')).code, 'closed');
+  const done = transaction('transaction.completed', { id: order, user: 'zoe' });
+  await site.deliver(done);
+  await site.deliver(done);
+  assert.deepEqual([await site.left('zoe'), site.all('SELECT internal FROM payments'), (await site.account('zoe')).receipts],
+    [[['pack', 30]], [{ internal: 0 }], true]);
+  assert.equal((await site.call('zoe', 'GET', '/api/billing/portal')).status, 302);
+  for (const change of [{ ACCOUNTS: 'testers' }, { CHECKOUT: 'yes' }, { PADDLE_CLIENT_TOKEN: 'test_abc' },
+    { PADDLE_PRICE_PRO: PACK }, { PADDLE_API_KEY: '' }, { PADDLE_WEBHOOK_SECRET: '' }]) {
+    const closed = shop({ ...PUBLIC, ...change });
+    assert.deepEqual([(await closed.account('ann')).checkout, (await closed.buy('ann', 'pack')).code, closed.calls.length],
+      [undefined, 'closed', 0], JSON.stringify(change));
+  }
+}
+
+// All arrival orders must lead to the same full refund and cancellation, even with duplicate notifications.
+for (const sequence of ['SPR', 'PSR', 'SRP', 'PRS', 'RSP', 'RPS']) {
+  const site = shop(PUBLIC);
+  const { order } = await site.buy('zoe', 'pro');
+  const sub = make('sub');
+  const period = month(now);
+  const events = {
+    S: subscription('subscription.created', { id: sub, user: 'zoe', period, transaction: order }),
+    P: transaction('transaction.completed', { id: order, user: 'zoe', product: 'pro', subscription: sub, period }),
+    R: adjustment('adjustment.updated', { order, sub, total: 757, status: 'approved', at: now + MINUTE })
+  };
+  for (const key of sequence) {
+    assert.equal(await site.deliver(events[key]), 200);
+    assert.equal(await site.deliver(events[key]), 200);
+    if (key === 'P' && sequence.startsWith('P')) {
+      assert.deepEqual([(await site.account('zoe')).plan.status, await site.left('zoe')], ['pending', [['pro', 40]]]);
+      assert.equal((await site.buy('zoe', 'pro')).code, 'has_pro');
+      assert.equal((await site.call('zoe', 'POST', '/api/account/delete', { email: 'zoe@example.com' })).code, 'subscription_active');
+    }
+  }
+  assert.deepEqual([await site.left('zoe'), site.issues(), site.calls.filter(([, path]) => path.endsWith('/cancel'))],
+    [[], [], [['POST', `/subscriptions/${sub}/cancel`, { effective_from: 'immediately' }]]], sequence);
+  await site.deliver(subscription('subscription.canceled', { id: sub, user: 'zoe', status: 'canceled', at: now + 2 * MINUTE }));
+  assert.equal((await site.account('zoe')).plan, undefined);
+}
+
+// Concurrent retries and later subscription updates must not issue another cancellation
+// while the provider's subscription.canceled notification is in flight.
+{
+  const site = shop(PUBLIC);
+  const { order, sub, period } = await subscribe(site, 'zoe');
+  const approval = adjustment('adjustment.updated', { order, sub, total: 757, status: 'approved', at: now + MINUTE });
+  assert.deepEqual(await Promise.all([site.deliver(approval), site.deliver(approval)]), [200, 200]);
+  await site.deliver(subscription('subscription.updated', { id: sub, user: 'zoe', period, at: now + 2 * MINUTE }));
+  assert.deepEqual(site.calls.filter(([, path]) => path.endsWith('/cancel')),
+    [['POST', `/subscriptions/${sub}/cancel`, { effective_from: 'immediately' }]]);
+}
+
+// A small approved adjustment plus a larger pending one suspends credits without canceling early.
+{
+  const site = shop(PUBLIC);
+  const { order, sub } = await subscribe(site, 'zoe');
+  const pending = make('adj');
+  await site.deliver(adjustment('adjustment.created', { id: pending, order, sub, total: 699, tax: 0, kind: 'partial' }));
+  await site.deliver(adjustment('adjustment.created', { order, sub, total: 58, status: 'approved', kind: 'partial', parts: 'tax' }));
+  assert.deepEqual([await site.left('zoe'), site.calls.some(([, path]) => path.endsWith('/cancel'))], [[], false]);
+  await site.deliver(adjustment('adjustment.updated', { id: pending, order, sub, total: 699, tax: 0, kind: 'partial', status: 'approved', at: now + MINUTE }));
+  assert.equal(site.calls.at(-1)[1], `/subscriptions/${sub}/cancel`);
+}
+
+// The provider retries for up to 30 days. Sync grace ends after seven, without rolling forward on retries.
+{
+  const site = shop(PUBLIC);
+  const { sub, period } = await subscribe(site, 'zoe');
+  const next = month(period[1]);
+  const due = at => subscription('subscription.updated', { id: sub, user: 'zoe', status: 'past_due', period: next, started: period[0], at });
+  now = next[0] + 8 * DAY;
+  await site.deliver(due(now));
+  await site.deliver(due(next[0] + MINUTE));
+  assert.deepEqual([await site.left('zoe'), (await site.account('zoe')).pro], [[], next[0] + 7 * DAY]);
+  now = next[0] + 30 * DAY;
+  await site.deliver(subscription('subscription.canceled', { id: sub, user: 'zoe', status: 'canceled', started: period[0] }));
+  assert.deepEqual([(await site.account('zoe')).plan, (await site.account('zoe')).pro], [undefined, next[0] + 7 * DAY]);
 }
 
 // Only a safe reason reaches the browser. Failed reads must leave the original order open.
@@ -843,12 +946,14 @@ for (const [reason, change] of [
     },
     head: { append: node => queueMicrotask(node.onload) }
   };
-  for (const live of [false, true]) {
-    const site = shop(live ? LIVE : {});
+  for (const mode of ['sandbox', 'testers', 'public']) {
+    const live = mode !== 'sandbox';
+    const tester = mode === 'testers';
+    const site = shop(tester ? LIVE : live ? PUBLIC : {});
     const provider = globalThis.fetch;
     globalThis.fetch = async (url, init) => {
       if (!url.startsWith('/api/billing/')) return provider(url, init);
-      const { status, ...data } = await site.call('ann', init.method ?? 'GET', url, init.body && JSON.parse(init.body));
+      const { status, ...data } = await site.call('ann', init.method ?? 'GET', url, init.body && JSON.parse(init.body), init.headers);
       return Response.json(data, { status });
     };
     const opened = [];
@@ -871,7 +976,7 @@ for (const [reason, change] of [
         close() {} // No second event after checkout.completed.
       }
     } };
-    const { createBilling } = await import('./public/billing.js?live=' + live);
+    const { createBilling } = await import('./public/billing.js?mode=' + mode);
     const account = await site.account('ann');
     const billing = createBilling(redraw);
     const tools = { say() {}, close() {}, redraw };
@@ -884,9 +989,9 @@ for (const [reason, change] of [
       rows = billing.section(account, tools);
     }
     redraw();
-    assert.deepEqual(buttons().map(node => node.dataset.product), live ? ['pack'] : ['pro', 'pack']);
+    assert.deepEqual(buttons().map(node => node.dataset.product), tester ? ['pack'] : ['pro', 'pack']);
     assert.equal(copy().includes('This is a test checkout.'), !live);
-    assert.equal(copy().includes('$0'), live);
+    assert.equal(copy().includes('$0'), tester);
     assert.ok(copy().includes('1,500 words') && copy().includes('$9.90'));
     assert.deepEqual(seen, []);
     if (live) {
@@ -900,7 +1005,7 @@ for (const [reason, change] of [
     assert.match(copy(), /closed checkout/);
     assert.deepEqual(seen, [...(live ? [] : ['sandbox']), { token: account.checkout, pwCustomer: {} }]);
     const [{ transactionId: order, settings, customer }] = opened;
-    assert.deepEqual([settings.displayMode, settings.showAddDiscounts, customer.email, site.orders.has(order)], ['overlay', live, account.email, true]);
+    assert.deepEqual([settings.displayMode, settings.showAddDiscounts, customer.email, site.orders.has(order)], ['overlay', tester, account.email, true]);
     if (!live) continue;
     for (const [sequence, expected] of [
       [null, /couldn’t open/], [['checkout.error'], /couldn’t open/], [['checkout.payment.error'], /couldn’t open/],
@@ -914,7 +1019,7 @@ for (const [reason, change] of [
     await buy();
     assert.match(copy(), /Waiting for confirmation/);
     assert.deepEqual([buttons(), await site.left('ann')], [[], []], 'the browser cannot grant credits');
-    assert.equal(await site.deliver(freePack(order)), 200);
+    assert.equal(await site.deliver(tester ? freePack(order) : transaction('transaction.completed', { id: order, user: 'ann' })), 200);
     for (let i = 0; i < 40 && !copy().includes('All set'); i++) await new Promise(resolve => setTimeout(resolve, 50));
     assert.match(copy(), /All set/);
     billing.identify(await site.account('ann'));

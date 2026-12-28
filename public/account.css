@@ -35,6 +35,8 @@
 }
 
 #account .account-close {
+  flex-shrink: 0;
+  white-space: nowrap;
   min-height: 34px;
   padding: 0 10px;
   gap: 5px;

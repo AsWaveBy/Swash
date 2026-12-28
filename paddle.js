@@ -31,18 +31,21 @@ export function matchesItem(data, product) {
     && unit?.currency_code === CURRENCY && unit.amount === String(PRODUCTS[product].amount);
 }
 
-// Everything a purchase needs, or null.
-function settings(env) {
+// Public checkout is opt-in on the live service only. Keep the two tester paths separate.
+export function checkoutFor(env, email, request) {
   const { PADDLE_CLIENT_TOKEN: token, PADDLE_PRICE_PRO: pro, PADDLE_PRICE_PACK: pack } = env;
   const side = sideOf(env);
+  if (!email || !side?.token.test(token ?? '') || !env.PADDLE_WEBHOOK_SECRET
+    || ![pro, pack].every(id => /^pri_[a-z\d]{26}$/.test(id ?? '')) || pro === pack) return null;
+  if (env.CHECKOUT === 'on' && env.ACCOUNTS === 'on' && side === LIVE) {
+    // A cached tester page may still describe the order as a $0 test when the switches change.
+    if (request.headers.get('X-Swash-Checkout') !== 'public') return null;
+    return { mode: 'public', token, prices: { pro, pack } };
+  }
+  if (env.CHECKOUT !== 'testers' || !isTester(env, email)) return null;
   if (side === LIVE && !internalDiscount(env)) return null;
-  return side?.token.test(token ?? '') && env.PADDLE_WEBHOOK_SECRET
-    && [pro, pack].every(id => /^pri_[a-z\d]{26}$/.test(id ?? '')) && pro !== pack
-    ? { token, prices: side === LIVE ? { pack } : { pro, pack } } : null;
+  return { mode: 'testers', token, prices: side === LIVE ? { pack } : { pro, pack } };
 }
-
-// CHECKOUT: "testers" opens it for the addresses in ACCOUNT_TESTERS, anything else is off.
-export const checkoutFor = (env, email) => env.CHECKOUT === 'testers' && isTester(env, email) ? settings(env) : null;
 
 // Tests and our own purchases stay out of revenue and customer numbers.
 export const isInternal = (env, email) => sideOf(env) !== LIVE || isTester(env, email);

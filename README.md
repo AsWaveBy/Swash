@@ -27,7 +27,7 @@
 
 **Didn't** already marks the past tense, so the next verb takes its base form, **write**. That's a grammar fix. Elsewhere in the essay, Swash suggests rephrasing *For the exact time* as a conditional. That one is a matter of style.
 
-- **Edit in context.** Select **Review this essay** for up to five suggestions with explanations in your chosen language. Accept, skip or edit a passage yourself. You can undo the last accept or skip.
+- **Edit in context.** Select **Review this essay** for suggestions and explanations in your chosen language. Free reviews include up to five suggestions. Accept, skip or edit a passage yourself. You can undo the last accept or skip.
 - **Compare your drafts.** Switch between essays in **My essays**. Open **Compare with original** to see exactly what changed since the last successful review.
 - **Save a tricky sentence.** Select **Save** to keep the original, suggested edit, reason and source in **Practice**. The sample's two built-in suggestions stay separate from your essays and cards.
 
@@ -58,9 +58,9 @@ The sample and practice questions run in your browser. They leave your drafts an
 | Hand in a draft or keep a review | Export Markdown or a Word-compatible RTF file. Print the current draft or the review report, or save it as a PDF from the print dialog. |
 | Practice offline | Once a supported browser has saved the app files online, you can write, revisit feedback and practice offline. You can also install Swash from the browser menu. AI review requires a connection. |
 
-## Free online beta
+## Swash on the web
 
-[Open Swash](https://swash.aswaveby.com/?lang=en) without an account, installation or API key. To use phrase and sentence completion, polishing, translation, bilingual chat and email tools, [run the local app](#run) with your own model. See also the [Windows app](#windows-app), [project origins](#origin) and [MIT license](LICENSE).
+[Open Swash](https://swash.aswaveby.com/?lang=en) for a free review without signing up, installing anything or supplying an API key. For longer drafts and feedback on structure, flow and tone, [compare Pro and the Review Pack](https://aswaveby.com/pricing/). For completion, polishing, translation, bilingual chat and email tools, [run the local app](#run) with your own model. See also the [Windows app](#windows-app), [project origins](#origin) and [MIT license](LICENSE).
 
 ### Language settings
 
@@ -68,32 +68,52 @@ Use the globe in the header to switch the interface. Choose **Explanations** abo
 
 A direct visit uses your browser language the first time, with English as the fallback. Links in this README open the English interface. Swash remembers your manual choices in this browser.
 
-### Essay and usage limits
+### Free reviews
 
-- Each essay must contain at least one English word. The maximum is **500 English words** and **6,000 UTF-8 bytes**. Shorten longer drafts yourself to choose what gets reviewed.
-- Each browser can complete **1 review per day**, including a review that finds no issues. If a review fails, you can retry manually while reviews are open.
-- To prevent abuse, one network can submit up to **30 times per day**, including failed attempts. Daily limits reset at **00:00 UTC**. When you run out, Swash shows the reset time in your device’s time zone.
-- Reviews pause for everyone if overall use spikes or our spending cap is reached. The spending cap has no fixed reset date.
+- Each browser gets **1 successful review a day**. A draft must contain **1–500 English words** and fit within **6,000 UTF-8 bytes**. A review that finds no issues still counts.
+- If a review fails, you can retry manually without losing your free review. Each network can submit up to **30 times per day**, including failed attempts. Daily limits reset at **00:00 UTC**. Swash shows the reset time in your time zone.
+- Free reviews may pause if usage spikes or we reach the spending cap. You can still write, try the sample and practice saved edits.
 
-The beta is free for visitors. While reviews are paused, you can still edit, copy, use the example, compare drafts and study saved feedback and cards.
+### Pro and the Review Pack
+
+To buy a plan, open **Account**, sign in with an email code and choose an offer. Paddle shows the total including any tax before you pay. Credits go to the signed-in Swash account, even if you use a different email at checkout.
+
+| Plan | Price (USD) | What you get |
+| --- | --- | --- |
+| Swash Pro | $6.99/month | 40 credits per billing period and optional cloud sync. Unused credits expire each period. Renews automatically until canceled. |
+| Review Pack | $9.90 once | 30 credits valid for 12 months. No renewal or cloud sync. |
+
+Both cover drafts up to **3,000 English words** and **36,000 UTF-8 bytes**. A successful review uses **1 credit** for up to 1,500 words and **2 credits** for 1,501–3,000. Swash uses Pro credits first, then the pack expiring soonest. If you have credits, **Review this essay** uses them by default. For eligible drafts, choose **Use today’s free review** to save them.
+
+Each account can run one paid review at a time and start up to 60 in any 24 hours. Failed attempts count toward that limit but use no credits. Cancel Pro under **Account** to stop renewals and keep access through the paid period. You can [request a full refund](https://aswaveby.com/refund/) within 14 days of a purchase or renewal.
 
 ### Where your writing goes
 
-Manual review is the only online AI feature. When you select **Review this essay**, Swash sends the full text of your current essay, the writing context, your proficiency level and the explanation language to OpenAI for processing, through a backend service operated by ASWAVEBY LLC. OpenAI handles it under [OpenAI's policies](https://openai.com/policies/). Swash submits each review once and does not retry automatically. Typing, switching and restoring essays, applying suggestions and studying cards stay in your browser.
+Swash saves drafts, feedback and practice cards in this browser by default. When you request a review, Swash sends the full text of the current essay, writing context, level and explanation language through ASWAVEBY LLC’s backend to OpenAI, subject to [OpenAI’s policies](https://openai.com/policies/). Avoid submitting sensitive information.
 
-Swash uses a short-lived first-party cookie and anonymous daily counters to enforce limits. Swash itself does not fingerprint your device or store essays or feedback in a server database. Our backend service records the time, model and usage of each request for billing and troubleshooting, without the essay or feedback. If a request fails, its error record may keep a small part of what came back, possibly including part of the feedback, until it is deleted periodically. Avoid submitting sensitive information.
+- **Free reviews** run once without automatic retries. Swash uses a short-lived cookie and anonymous daily counters to enforce limits. The free review service doesn’t store your essay or feedback in its database.
+- **Paid reviews** run in the background. Swash reviews each section and the draft as a whole. Failed steps may retry automatically. The server deletes the temporary draft and feedback if the review fails or when the page confirms receipt. If you close the page, return within an hour of completion to collect your result before it’s deleted.
+- **Pro sync** is off by default. Turn it on separately in each browser to upload essays, feedback and practice cards. When Pro ends, you have 30 days to retrieve or export your cloud copy before deletion.
+
+The backend logs request times, models and usage for billing and troubleshooting. Error logs may include part of the feedback and are cleared periodically. See the [privacy policy](https://aswaveby.com/privacy/#swash) for account and payment records.
 
 If a suggestion changes your meaning, select **Report a problem** next to it. Preview the reason, copy it or open an email draft. Swash includes only the reason in the message body and leaves out your writing and the suggestion. You decide whether to send it in your email app.
 
-Anyone sharing this browser profile can see your essays, feedback and cards. Copy important work before leaving a shared device or if the browser can't save changes. **Clear draft** and deleting an essay also remove its feedback and cards. **Clear all learning data** removes all essays, feedback and cards from this browser. Clearing learning data does not reset the quota. Downloaded files remain on your device. Keep backups private as they contain your writing and feedback in plain text.
+### Clearing your data
+
+- Clearing a draft or deleting one essay also removes its feedback and cards. With sync on, this change reaches other synced devices. You can recover the essay under **Account → Recently deleted** for 30 days.
+- **Clear all learning data** stops sync here and clears only this browser. Your cloud copy, other devices, downloads and quota stay intact. **Account → Delete cloud copy** stops sync on all devices and removes cloud data while preserving browser copies.
+- Cancel automatic renewal before deleting your account. Account deletion removes cloud data and unused credits. Local drafts and separate [billing records](https://aswaveby.com/privacy/#payments) remain.
+
+Anyone sharing this browser profile can see your work. Back up important drafts, sign out and clear local data before leaving a shared device. Keep plain-text backups private.
 
 <a id="run"></a>
 
 ## Run locally
 
-The [MIT-licensed source](https://github.com/AsWaveBy/Swash) includes both versions. The online beta uses `public/` and `worker.js`. The local app uses the interface at the repository root with `server.py` or `desktop.py`.
+The [MIT-licensed source](https://github.com/AsWaveBy/Swash) includes both versions. The web app uses `public/` and `worker.js`. The local app uses the interface at the repository root with `server.py` or `desktop.py`.
 
-Without an API key you can use word completion, drafts, the Finished archive and webmail handoff. For AI features, supply your own OpenAI-compatible provider. The beta quota does not cover local use. Your provider may charge for requests and sets its own rate limits and data retention terms.
+Without an API key you can use word completion, drafts, the Finished archive and webmail handoff. For AI features, supply your own OpenAI-compatible provider. The web app’s free allowance and paid credits don’t apply locally. Your provider may charge for requests and sets its own rate limits and data retention terms.
 
 **With a model configured, completion and automatic review can send your writing to that provider as you type or pause.** Chat includes your current draft, selection and recent messages. Saving model settings starts a new chat context and leaves your draft intact. Keep `.env` private. It contains plain text and should never be committed or posted in an issue.
 

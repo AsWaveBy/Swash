@@ -2,7 +2,7 @@ import {
   MAX_BYTES, MAX_ISSUES, MAX_WORDS, PAID_BYTES, PAID_SINGLE, PAID_WORDS, creditsFor, inputError, wordCount
 } from './limits.js';
 import { newEssay, newLibrary, essayTitle } from './essay.js?v=1.4';
-import { openLibrary } from './library.js?v=1.4.19';
+import { openLibrary } from './library.js?v=1.4.20';
 import { receiveReview, editText, decide, undo, canUndo, canReopen, reopen } from './actions.js?v=1.4';
 import { levels, sceneChoice, scenes } from './scenes.js';
 import { cardStatus } from './schedule.js';
@@ -93,7 +93,7 @@ function loadStyle(name) {
   if (!styles.has(name)) {
     const link = document.createElement('link');
     link.rel = 'stylesheet';
-    link.href = name + (name === 'account' ? '.css?v=1.4.19' : '.css?v=1.4');
+    link.href = name + (name === 'account' ? '.css?v=1.4.20' : '.css?v=1.4');
     styles.set(name, new Promise((resolve, reject) => {
       link.onload = () => resolve();
       link.onerror = () => {
@@ -111,7 +111,7 @@ function load(name) {
   if (!modules.get(name)) {
     // Retry a failed request with a fresh URL, then reuse the successful module.
     const retry = modules.has(name) ? '&retry=' + Date.now() : '';
-    const version = ['challenge', 'documents', 'export', 'backup', 'account', 'sync', 'billing'].includes(name) ? '1.4.19' : '1.4';
+    const version = ['challenge', 'documents', 'export', 'backup', 'account', 'sync', 'billing'].includes(name) ? '1.4.20' : '1.4';
     modules.set(name, import('./' + name + '.js?v=' + version + retry).catch(error => {
       modules.set(name, null);
       throw error;
@@ -889,9 +889,8 @@ $('#openReport').addEventListener('click', () => openFeature('report', ({ openRe
   openReport({ state, onPractice: openCards, onExample: () => openExample() });
 }, 'practice'));
 
-// Sign-in stays out of sight until it opens to everyone. "#login", "#buy-pro" and "#buy-pack" show it to invited testers.
+// Product links only select an offer. An existing payment link takes precedence over a product hint.
 const entry = new URL(location.href);
-const wanted = entry.hash.match(/^#buy-(pro|pack)$/)?.[1] ?? '';
 // Paddle.js would open a link automatically. Remove it before loading the script and check it after sign-in.
 const orders = entry.searchParams.getAll('_ptxn');
 const paymentLink = orders.length === 1 && /^txn_[a-z\d]{26}$/.test(orders[0]) ? orders[0] : '';
@@ -899,13 +898,14 @@ if (orders.length) {
   entry.searchParams.delete('_ptxn');
   history.replaceState(history.state, '', entry);
 }
-const invited = entry.hash === '#login' || Boolean(wanted || paymentLink);
+const wanted = paymentLink ? 'order' : entry.hash.match(/^#buy-(pro|pack)$/)?.[1] ?? '';
+const accountEntry = entry.hash === '#login' || Boolean(wanted);
 
 function renderAccount() {
   const toggle = $('#accountButton');
   const signedIn = Boolean(account.email);
   const label = signedIn ? t('账号', 'Account') : t('登录', 'Sign in');
-  toggle.hidden = !(account.open || signedIn || invited);
+  toggle.hidden = !(account.open || signedIn || accountEntry);
   toggle.dataset.signedIn = String(signedIn);
   toggle.querySelector('span').textContent = label;
   toggle.title = account.email ?? label;
@@ -1286,7 +1286,8 @@ async function resumeReview() {
 
 async function refreshAccount() {
   try {
-    const { ok, data } = await request('/api/account', {}, 12000);
+    // Only clients that understand public checkout should receive public offers.
+    const { ok, data } = await request('/api/account', { headers: { 'X-Swash-Checkout': 'public' } }, 12000);
     if (ok) account = data;
   } catch { /* Writing never depends on an account. */ }
   await Promise.all([setupSync(), setupBilling()]);
@@ -1457,7 +1458,7 @@ $('#languageButton').disabled = false;
 renderQuota();
 refreshStatus();
 refreshAccount().then(() => {
-  if (invited) openAccount();
+  if (accountEntry) openAccount();
   return resumeReview();
 }).catch(() => {});
 

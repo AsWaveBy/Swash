@@ -12,14 +12,14 @@ const PAGE = 200;
 const openOrder = (env, user, product) => env.DB.prepare(`SELECT id, internal FROM payments WHERE user_id = ?1 AND product = ?2 AND status = 'open'`)
   .bind(user, product).first();
 
-function canOpen(env, order, user, product) {
+function canOpen(env, order, user, product, shop) {
   return ['draft', 'ready'].includes(order?.status) && order.origin === 'api' && order.collection_mode === 'automatic'
     && order.custom_data?.user_id === user && !order.subscription_id
-    && (!order.discount_id || order.discount_id === internalDiscount(env))
+    && (!order.discount_id || (shop.mode === 'testers' && product === 'pack' && order.discount_id === internalDiscount(env)))
     && productOf(env, order.items?.[0]?.price?.id) === product && matchesItem(order, product);
 }
 
-// A tester can report the stage of a failure without sharing a response body or account details.
+// Report the stage of a failure without sharing a response body or account details.
 function checkoutFailure(stage, status = null) {
   const code = status === 401 || status === 403 ? 'checkout_auth' : status ? stage : 'unavailable';
   console.warn('Paddle checkout', { stage, status, code });
@@ -30,7 +30,7 @@ function checkoutFailure(stage, status = null) {
 async function checkout(request, env) {
   const user = await currentUser(request, env);
   if (!user) return json({ code: 'signed_out' }, 401);
-  const shop = checkoutFor(env, user.email);
+  const shop = checkoutFor(env, user.email, request);
   if (!shop) return json({ code: 'closed' }, 403);
   const { data, code } = await readJson(request, 200);
   if (code) return json({ code: 'invalid' }, 400);
@@ -51,10 +51,10 @@ async function checkout(request, env) {
   const ready = order => json({ order, email: user.email });
   const open = linked ?? await openOrder(env, user.id, product);
   if (open) {
-    if (!open.internal) return json({ code: 'invalid_order' }, 409);
+    if (shop.mode === 'testers' && !open.internal) return json({ code: 'invalid_order' }, 409);
     // Go on with an unfinished order, so that two tabs cannot pay twice.
     const { data: order, code: problem, status } = await paddle(env, 'GET', '/transactions/' + open.id);
-    if (order?.id === open.id && canOpen(env, order, user.id, product)) return ready(open.id);
+    if (order?.id === open.id && canOpen(env, order, user.id, product, shop)) return ready(open.id);
     if (['paid', 'completed', 'billed'].includes(order?.status)) return json({ code: 'processing', order: open.id }, 409);
     if (!order && !(status === 404 && problem === 'not_found')) return checkoutFailure('checkout_read', status);
     if (resume || (order && order.status !== 'canceled')) return json({ code: 'invalid_order' }, 409);
@@ -64,7 +64,7 @@ async function checkout(request, env) {
     items: [{ price_id: shop.prices[product], quantity: 1 }], collection_mode: 'automatic', custom_data: { user_id: user.id }
   });
   if (!order) return checkoutFailure('checkout_create', status);
-  if (!order.id || !canOpen(env, order, user.id, product)) return checkoutFailure('checkout_mismatch', status);
+  if (!order.id || !canOpen(env, order, user.id, product, shop)) return checkoutFailure('checkout_mismatch', status);
   await env.DB.prepare(`INSERT INTO payments (id, user_id, product, status, internal, created_at, version)
     VALUES (?1, ?2, ?3, 'open', ?4, ?5, 0) ON CONFLICT DO NOTHING`)
     .bind(order.id, user.id, product, Number(isInternal(env, user.email)), Date.now()).run();
