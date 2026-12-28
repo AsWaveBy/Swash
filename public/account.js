@@ -143,8 +143,8 @@ export function openAccount(account, onChange, getSync = () => null, getBilling 
       );
       intro.append(gate);
     }
-    intro.append(element('p', t('不用密码。我们会发一个 6 位验证码到你的邮箱，第一次登录会自动创建账号。',
-      'No password. We’ll email you a 6-digit code. Your first sign-in creates the account.'), 'auth-lead'));
+    intro.append(element('p', t('不用密码，输入邮箱接收 6 位验证码即可登录（首次登录自动创建账号）。登录后可订阅 Pro 或购买批改包，解锁 3,000 词长文批改与多设备同步。',
+      'No password — we’ll email you a 6-digit code, and your first sign-in creates the account. Sign in to get Pro or a Review Pack for 3,000-word reviews and device sync.'), 'auth-lead'));
 
     const note = element('p', t('账号会保存你的邮箱、批改次数和使用记录。作文默认只在这个浏览器里。',
       'Your account keeps your email address, review credits and usage records. Your essays stay in this browser by default. '), 'account-footnote');
@@ -427,15 +427,15 @@ export function openAccount(account, onChange, getSync = () => null, getBilling 
       const summary = element('div', '', 'credits-summary');
       const totalWrap = element('div', '', 'credits-total-wrap');
       totalWrap.append(
-        element('span', t('可用批改次数', 'Available reviews'), 'credits-eyebrow'),
+        element('span', t('可用批改额度', 'Available credits'), 'credits-eyebrow'),
         (() => {
           const num = element('div', '', 'credits-figure');
           num.append(element('strong', String(totalLeft), 'credits-total'),
-            element('span', t('次', totalLeft === 1 ? 'review' : 'reviews'), 'credits-unit'));
+            element('span', t('次', totalLeft === 1 ? 'credit' : 'credits'), 'credits-unit'));
           return num;
         })()
       );
-      const rule = element('span', t('≤1,500 词扣 1 次 · 1,501–3,000 词扣 2 次', '1 credit ≤1,500w · 2 for 1,501–3,000w'), 'credits-rule');
+      const rule = element('span', t('≤1,500 词扣 1 次 · 1,501–3,000 词扣 2 次', '1 credit ≤1,500w · 2 credits 1,501–3,000w'), 'credits-rule');
       summary.append(totalWrap, rule);
 
       const list = element('div', '', 'credits-list');
@@ -457,8 +457,8 @@ export function openAccount(account, onChange, getSync = () => null, getBilling 
     }) ?? [];
     const available = billing && account.checkout && (wanted === 'order' || account.checkoutProducts?.includes(wanted));
     if (wanted && !available && !(wanted === 'pro' && account.plan)) {
-      billingNodes.unshift(element('p', t('暂时无法购买，请稍后再试。已有的批改次数不受影响。',
-        'Purchases are temporarily unavailable. You can still use your existing reviews.'), 'account-callout is-info'));
+      billingNodes.unshift(element('p', t('暂时无法购买，请稍后再试。已有的批改额度不受影响。',
+        'Purchases are temporarily unavailable. You can still use your existing review credits.'), 'account-callout is-info'));
     }
 
     const syncNodes = syncSection(account);
@@ -515,8 +515,8 @@ export function openAccount(account, onChange, getSync = () => null, getBilling 
         copy.append(element('p', t('账号和云端数据会立即删除，无法恢复。这个浏览器里的作文不会被删除。',
           'Your account and everything stored in it are deleted right away and can’t be recovered. Essays in this browser are not deleted.')));
         if (lost) {
-          copy.append(element('p', t(`剩余的 ${lost} 次批改会一起作废。`,
-            `You’ll also lose your ${lost} remaining review${lost === 1 ? '' : 's'}.`), 'callout-strong'));
+          copy.append(element('p', t(`剩余的 ${lost} 次批改额度会一起作废。`,
+            `You’ll also lose your ${lost} remaining review credit${lost === 1 ? '' : 's'}.`), 'callout-strong'));
         }
         return copy;
       })()

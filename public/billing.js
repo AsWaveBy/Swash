@@ -163,7 +163,7 @@ export function createBilling(reopen, paymentLink) {
       if (owner !== tools.email) return;
       if (result === 'paid') notice = { text: waiting(), order, tone: 'pending' };
       else if (result === 'closed') notice = { text: t('已关闭结账，没有付款。', 'You closed checkout without paying.'), tone: 'neutral' };
-      else if (result === 'failed') notice = { text: t('付款未成功，批改次数没有变化。', 'Payment failed. Your review balance hasn’t changed.'), tone: 'warn' };
+      else if (result === 'failed') notice = { text: t('付款未成功，批改额度没有变化。', 'Payment failed. Your credit balance hasn’t changed.'), tone: 'warn' };
       else notice = { text: explain('checkout_open'), tone: 'warn' };
       await reopen();
     } catch {
@@ -183,7 +183,7 @@ export function createBilling(reopen, paymentLink) {
       const { state } = await ask('order?id=' + encodeURIComponent(order));
       if (!banner.isConnected || notice?.order !== order) return;
       if (state === 'done') {
-        notice = { text: t('已到账，可以用了。', 'All set. Your reviews are ready.'), tone: 'success' };
+        notice = { text: t('已到账，可以用了。', 'All set. Your review credits are ready.'), tone: 'success' };
         return tools.redraw();
       }
       if (state === 'review' || Date.now() > until) {
@@ -213,7 +213,7 @@ export function createBilling(reopen, paymentLink) {
     if (status === 'pending') return t('已收到 Pro 付款，正在同步续费信息。', 'We’ve received your Pro payment and are syncing your renewal details.');
     if (cancelAt) return t(`已取消续费，Pro 可以用到${day(cancelAt)}。批改包不受影响。`, `Your subscription is canceled. Pro works until ${day(cancelAt)}. Review Packs aren’t affected.`);
     if (status === 'past_due') {
-      return t('这次续费没有扣款成功。更新付款方式，扣款成功后就有新一期的 40 次。', 'Your renewal payment didn’t go through. Update your payment method, and your next 40 reviews arrive once it does.')
+      return t('这次续费没有扣款成功。更新付款方式，扣款成功后就有新一期的 40 次额度。', 'Your renewal payment didn’t go through. Update your payment method, and your next 40 credits arrive once it does.')
         + (pro > Date.now() ? t(`同步还可以用到${day(pro)}。`, ` Sync keeps working until ${day(pro)}.`) : '');
     }
     if (status === 'paused') return t('订阅已暂停，暂停期间不扣款。', 'Your subscription is paused. You aren’t charged while it’s paused.');
@@ -322,10 +322,10 @@ export function createBilling(reopen, paymentLink) {
           price: '$6.99',
           term: t('/ 月', '/ mo'),
           points: [
-            t('每月 40 次批改，含跨设备同步与结构、语气建议', '40 reviews a month, plus device sync and structure & tone notes'),
-            t('单篇最多 3,000 词（1,500 词内扣 1 次，1,501–3,000 词扣 2 次）', 'Up to 3,000 words each (1 review up to 1,500 words; 2 for 1,501–3,000)')
+            t('每月 40 次批改额度，含跨设备同步及结构、衔接、语气总评', '40 review credits a month, plus device sync and structure, flow & tone notes'),
+            t('单篇最多 3,000 词（1,500 词内扣 1 次，1,501–3,000 词扣 2 次）', 'Up to 3,000 words each (1 credit up to 1,500 words; 2 for 1,501–3,000)')
           ],
-          label: t('订阅 Pro', 'Get Pro'),
+          label: t('订阅 Pro', 'Subscribe to Pro'),
           product: 'pro',
           primary: tools.wanted ? tools.wanted === 'pro' : true
         }, tools));
@@ -338,17 +338,17 @@ export function createBilling(reopen, paymentLink) {
           price: '$9.90',
           term: t('12 个月有效', 'Valid 12 mos'),
           points: [
-            t('30 次批改，购买后 12 个月内有效，附结构与语气建议', '30 reviews, valid for 12 months, with structure & tone notes'),
-            t('单篇最多 3,000 词（1,500 词内扣 1 次，1,501–3,000 词扣 2 次）', 'Up to 3,000 words each (1 review up to 1,500 words; 2 for 1,501–3,000)')
+            t('30 次批改额度，购买后 12 个月内有效，含结构、衔接、语气总评', '30 review credits, valid for 12 months, with structure, flow & tone notes'),
+            t('单篇最多 3,000 词（1,500 词内扣 1 次，1,501–3,000 词扣 2 次）', 'Up to 3,000 words each (1 credit up to 1,500 words; 2 for 1,501–3,000)')
           ],
-          label: t('购买批改包', 'Buy a pack'),
+          label: t('购买批改包', 'Buy Review Pack'),
           product: 'pack',
           primary: tools.wanted ? tools.wanted === 'pack' : !showPro
         }, tools));
       }
 
-      terms.append(element('p', t('批改失败不扣次数。标价是美元，结账时可能另加税费，确认付款前会显示总额。',
-        'Failed reviews don’t count. Prices are in US dollars. Tax may be added at checkout, and you’ll see the total before you pay.')));
+      terms.append(element('p', t('批改失败不扣次数。美元标价与结算，结账前显示含税总额；支持银行卡、PayPal、Apple Pay、Google Pay（电脑端购买批改包另支持微信支付）。',
+        'Failed reviews use no credits. Priced and billed in USD; any tax is shown before you pay. Cards, PayPal, Apple Pay and Google Pay accepted (plus WeChat Pay for Review Packs on desktop in China).')));
     }
 
     const refund = element('p', t('付款或续费后 14 天内可以全额退款（含已付税款），不用说明理由。可通过收据中的订单链接申请，或写信到 ',

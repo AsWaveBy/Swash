@@ -773,6 +773,27 @@ dialog h3 + p {
   text-underline-offset: 4px;
 }
 
+.plan-hint .plan-open,
+#quotaActions .plan-hint .plan-open {
+  display: inline;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: none;
+  color: var(--link);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.plan-hint .plan-open:enabled:hover,
+.plan-hint .plan-open:enabled:active {
+  background: none;
+  text-decoration-thickness: 2px;
+}
+
 #quotaActions .plan-hint {
   flex-basis: 100%;
   margin-top: 0;

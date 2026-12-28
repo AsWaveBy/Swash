@@ -76,7 +76,7 @@ A direct visit uses your browser language the first time, with English as the fa
 
 ### Pro and the Review Pack
 
-To buy a plan, open **Account**, sign in with an email code and choose an offer. Paddle shows the total including any tax before you pay. Credits go to the signed-in Swash account, even if you use a different email at checkout.
+To buy a plan, open **Account**, sign in with an email code and choose an offer. Paddle shows the total including any tax before you pay, and accepts cards, PayPal, Apple Pay and Google Pay (plus WeChat Pay for Review Packs on desktop in China). Credits go to the signed-in Swash account, even if you use a different email at checkout.
 
 | Plan | Price (USD) | What you get |
 | --- | --- | --- |
@@ -89,7 +89,7 @@ Each account can run one paid review at a time and start up to 60 in any 24 hour
 
 ### Where your writing goes
 
-Swash saves drafts, feedback and practice cards in this browser by default. When you request a review, Swash sends the full text of the current essay, writing context, level and explanation language through ASWAVEBY LLC’s backend to OpenAI, subject to [OpenAI’s policies](https://openai.com/policies/). Avoid submitting sensitive information.
+Swash saves drafts, feedback and practice cards in this browser by default. When you request a review, Swash sends the full text of the current essay, writing context, level and explanation language through Aswaveby LLC’s backend to OpenAI, subject to [OpenAI’s policies](https://openai.com/policies/). Avoid submitting sensitive information.
 
 - **Free reviews** run once without automatic retries. Swash uses a short-lived cookie and anonymous daily counters to enforce limits. The free review service doesn’t store your essay or feedback in its database.
 - **Paid reviews** run in the background. Swash reviews each section and the draft as a whole. Failed steps may retry automatically. The server deletes the temporary draft and feedback if the review fails or when the page confirms receipt. If you close the page, return within an hour of completion to collect your result before it’s deleted.

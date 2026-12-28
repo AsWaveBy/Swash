@@ -68,7 +68,7 @@ function message(email, code, language) {
   const lines = zh
     ? ['你的 Swash 登录验证码是：', code, '10 分钟内有效。请不要把它告诉任何人，我们不会向你索要验证码。', '如果不是你本人操作，忽略这封邮件即可。']
     : ['Your Swash sign-in code is:', code, 'It works for 10 minutes. Don’t share it. We will never ask you for it.', 'If you didn’t request this, you can ignore this email.'];
-  const signature = 'Swash · ASWAVEBY LLC · hello@aswaveby.com';
+  const signature = 'Swash · Aswaveby LLC · hello@aswaveby.com';
   return {
     to: email,
     from: { email: 'login@swash.aswaveby.com', name: 'Swash' },

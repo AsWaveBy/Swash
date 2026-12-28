@@ -2,7 +2,7 @@ import {
   MAX_BYTES, MAX_ISSUES, MAX_WORDS, PAID_BYTES, PAID_SINGLE, PAID_WORDS, creditsFor, inputError, wordCount
 } from './limits.js';
 import { newEssay, newLibrary, essayTitle } from './essay.js?v=1.4';
-import { openLibrary } from './library.js?v=1.4.20';
+import { openLibrary } from './library.js?v=1.4.21';
 import { receiveReview, editText, decide, undo, canUndo, canReopen, reopen } from './actions.js?v=1.4';
 import { levels, sceneChoice, scenes } from './scenes.js';
 import { cardStatus } from './schedule.js';
@@ -93,7 +93,7 @@ function loadStyle(name) {
   if (!styles.has(name)) {
     const link = document.createElement('link');
     link.rel = 'stylesheet';
-    link.href = name + (name === 'account' ? '.css?v=1.4.20' : '.css?v=1.4');
+    link.href = name + (name === 'account' ? '.css?v=1.4.21' : '.css?v=1.4');
     styles.set(name, new Promise((resolve, reject) => {
       link.onload = () => resolve();
       link.onerror = () => {
@@ -111,7 +111,7 @@ function load(name) {
   if (!modules.get(name)) {
     // Retry a failed request with a fresh URL, then reuse the successful module.
     const retry = modules.has(name) ? '&retry=' + Date.now() : '';
-    const version = ['challenge', 'documents', 'export', 'backup', 'account', 'sync', 'billing'].includes(name) ? '1.4.20' : '1.4';
+    const version = ['challenge', 'documents', 'export', 'backup', 'account', 'sync', 'billing'].includes(name) ? '1.4.21' : '1.4';
     modules.set(name, import('./' + name + '.js?v=' + version + retry).catch(error => {
       modules.set(name, null);
       throw error;
@@ -525,8 +525,8 @@ function reviewStatus(doc) {
     return t('正在批改提交的版本，通常需要 10–15 秒…', 'Reviewing your submitted draft (usually takes 10–15 seconds)…');
   }
   if (note) return displayNote(note) + (review ? t(' 下面保留上次成功的反馈。', ' Your last review is still shown below.') : '');
-  if (!review && creditsLeft()) return t('提交后会标出要改的地方，再对结构和语气给出整体建议。',
-    'Request a review to see suggested edits, plus notes on structure and tone.');
+  if (!review && creditsLeft()) return t('提交后会标出要改的地方，并对结构、衔接和语气给出整体建议。',
+    'Request a review to see suggested edits, plus notes on structure, flow and tone.');
   if (!review) return t(
     `提交后会在原文标出最多 ${MAX_ISSUES} 处，并用${explain('中文', '英文')}解释修改理由。`,
     `Request a review to see up to ${MAX_ISSUES} suggestions in your draft, with explanations in ${explain('Chinese', 'English')}.`
@@ -900,29 +900,44 @@ if (orders.length) {
 }
 const wanted = paymentLink ? 'order' : entry.hash.match(/^#buy-(pro|pack)$/)?.[1] ?? '';
 const accountEntry = entry.hash === '#login' || Boolean(wanted);
+let defaultWanted = wanted;
+if (entry.searchParams.has('checkout') || entry.hash === '#login' || /^#buy-(pro|pack)$/.test(entry.hash)) {
+  entry.searchParams.delete('checkout');
+  if (entry.hash === '#login' || /^#buy-(pro|pack)$/.test(entry.hash)) entry.hash = '';
+  history.replaceState(history.state, '', entry);
+}
 
 function renderAccount() {
   const toggle = $('#accountButton');
   const signedIn = Boolean(account.email);
   const label = signedIn ? t('账号', 'Account') : t('登录', 'Sign in');
-  toggle.hidden = !(account.open || signedIn || accountEntry);
+  const canOpen = Boolean(account.open || signedIn || accountEntry);
+  toggle.hidden = !canOpen;
+  for (const node of document.querySelectorAll('.plan-buy')) node.hidden = !canOpen;
   toggle.dataset.signedIn = String(signedIn);
   toggle.querySelector('span').textContent = label;
   toggle.title = account.email ?? label;
 }
 
-async function openAccount() {
+async function openAccount(choice = defaultWanted) {
+  const selected = typeof choice === 'string' ? choice : defaultWanted;
   // Checkout may fail immediately, before the previous dialog's close event has removed it.
   const closing = $('#account:not([open])');
   if (closing) await new Promise(resolve => closing.addEventListener('close', resolve, { once: true }));
-  return openFeature('account', feature => feature.openAccount(account, async email => {
-    account = { open: account.open, email };
-    await refreshAccount();
-    resumeReview().catch(() => {});
-    return account;
-  }, () => sync, () => billing, wanted), 'account');
+  return openFeature('account', feature => {
+    if (account.email && defaultWanted !== 'order') defaultWanted = '';
+    feature.openAccount(account, async email => {
+      account = { open: account.open, email };
+      await refreshAccount();
+      if (email && defaultWanted !== 'order') defaultWanted = '';
+      resumeReview().catch(() => {});
+      return account;
+    }, () => sync, () => billing, selected);
+  }, 'account');
 }
-$('#accountButton').addEventListener('click', openAccount);
+$('#accountButton').addEventListener('click', () => openAccount());
+$('#longBuy').addEventListener('click', () => openAccount('pro'));
+$('#moreBuy').addEventListener('click', () => openAccount('pro'));
 
 for (const close of document.querySelectorAll('[data-close]')) {
   close.addEventListener('click', () => close.closest('dialog').close());
@@ -1028,7 +1043,7 @@ const englishErrors = {
   paid_failed: 'The review didn’t finish and wasn’t counted. Please try again.',
   paid_lost: 'The result didn’t arrive. Unfinished reviews aren’t counted. Check your connection and reload the page.',
   paid_busy: 'Your account has another review in progress. Wait for it to finish.',
-  no_credits: 'You don’t have enough reviews left for this essay.',
+  no_credits: 'You don’t have enough review credits left for this essay.',
   daily_limit: 'Too many reviews from this account in 24 hours. Try again tomorrow.',
   signed_out: 'You’ve been signed out. Sign in again, then submit.'
 };
@@ -1144,8 +1159,8 @@ function renderCredits(left) {
   const online = navigator.onLine;
   $('#quota').textContent = !online ? t('离线中。可以继续写作和复习，联网后再批改。', 'Offline. You can write and practice. Reconnect for AI review.')
     : pending ? pending.paid ? pendingText() : t('正在批改提交的版本，通常需要 10–15 秒…', 'Reviewing your submitted draft (usually takes 10–15 seconds)…')
-      : cost > left ? t(`超过 ${PAID_SINGLE.toLocaleString('en')} 词要用 2 次，还剩 1 次。`, `Over ${PAID_SINGLE.toLocaleString('en')} words uses 2 reviews. You have 1 left.`)
-        : t(`还可批改 ${left} 次${cost > 1 ? `，这篇用 ${cost} 次` : ''}`, `${left} review${left === 1 ? '' : 's'} left${cost > 1 ? `. This essay uses ${cost}` : ''}`);
+      : cost > left ? t(`超过 ${PAID_SINGLE.toLocaleString('en')} 词需扣 2 次，当前还剩 1 次。`, `Over ${PAID_SINGLE.toLocaleString('en')} words uses 2 credits. You have 1 left.`)
+        : t(`剩余 ${left} 次额度${cost > 1 ? `，本篇扣 ${cost} 次` : ''}`, `${left} credit${left === 1 ? '' : 's'} left${cost > 1 ? `. This essay uses ${cost}` : ''}`);
   $('#privacyPaid').hidden = false;
   $('#quotaActions').hidden = $('#refreshStatus').hidden = true;
   $('#useFree').hidden = Boolean(pending) || !current.text.trim() || !canReview() || Boolean(inputError(current.text));
